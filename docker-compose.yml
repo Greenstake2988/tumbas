@@ -1,0 +1,13 @@
+services:
+  tumbas:
+    build: .
+    container_name: tumbas
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      # Si pones contraseña, todos pueden VER y solo quien entre en /login puede editar.
+      # Déjala vacía para que cualquiera con el enlace pueda editar.
+      EDIT_PASSWORD: "${EDIT_PASSWORD:-}"
+    volumes:
+      - ./data:/data
