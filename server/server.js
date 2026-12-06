@@ -57,6 +57,11 @@ const roleOf = req => {
   if (r === 'user' && USER_SECRET && h && same(h, sign('user', USER_SECRET))) return 'user';
   return 'view';
 };
+const fails = new Map(); // ip -> { n, t }: máximo 8 intentos fallidos cada 10 minutos
+const ipOf = req => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+const blocked = req => { const f = fails.get(ipOf(req)); return !!f && Date.now() - f.t < 600e3 && f.n >= 8; };
+const failed = req => { const k = ipOf(req), f = fails.get(k); fails.set(k, f && Date.now() - f.t < 600e3 ? { n: f.n + 1, t: f.t } : { n: 1, t: Date.now() }); };
+const secureFlag = req => (req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '');
 const canEdit = req => roleOf(req) !== 'view';
 const loginRole = pw => (ADMIN_SECRET && same(sign('x', pw), sign('x', ADMIN_SECRET))) ? 'admin' : (USER_SECRET && same(sign('x', pw), sign('x', USER_SECRET))) ? 'user' : null;
 
@@ -67,7 +72,7 @@ const emit = c => { const msg = `data: ${JSON.stringify({ c, docs: db[c] })}\n\n
 const send = (res, code, body, type = 'application/json', extra = {}) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', ...extra }); res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
 const readBody = req => new Promise((ok, no) => { let n = 0; const ch = []; req.on('data', d => { n += d.length; if (n > 2e6) { no(new Error('grande')); req.destroy(); } else ch.push(d); }); req.on('end', () => ok(Buffer.concat(ch).toString())); req.on('error', no); });
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
-const loginPage = (err) => `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Entrar</title><body style="font:16px system-ui;max-width:340px;margin:12vh auto;padding:16px"><h2>Tumbas Club</h2><p>Entra con tu contraseña de administrador o de usuario.</p>${err ? '<p style="color:#b3261e">Contraseña incorrecta.</p>' : ''}<form method=post action=/login><input type=password name=p placeholder="Contraseña" autofocus style="width:100%;padding:10px;margin-bottom:10px"><button style="padding:10px 16px">Entrar</button></form><p><a href="/">Solo ver</a></p>`;
+const loginPage = (err, msg) => `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Entrar</title><body style="font:16px system-ui;max-width:340px;margin:12vh auto;padding:16px"><h2>Tumbas Club</h2><p>Entra con tu contraseña de administrador o de usuario.</p>${msg ? `<p style="color:#b3261e">${msg}</p>` : err ? '<p style="color:#b3261e">Contraseña incorrecta.</p>' : ''}<form method=post action=/login><input type=password name=p placeholder="Contraseña" autofocus style="width:100%;padding:10px;margin-bottom:10px"><button style="padding:10px 16px">Entrar</button></form><p><a href="/">Solo ver</a></p>`;
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x'), p = url.pathname;
@@ -86,9 +91,10 @@ http.createServer(async (req, res) => {
     if (p === '/login') {
       if (!PROTECTED) { res.writeHead(302, { location: '/' }); return res.end(); }
       if (req.method === 'POST') {
+        if (blocked(req)) return send(res, 429, loginPage(false, 'Demasiados intentos. Espera 10 minutos.'), 'text/html; charset=utf-8');
         const pw = new URLSearchParams(await readBody(req)).get('p') || '', role = loginRole(pw);
-        if (role) { res.writeHead(302, { location: '/', 'set-cookie': `tc=${role}.${sign(role, role === 'admin' ? ADMIN_SECRET : USER_SECRET)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000` }); return res.end(); }
-        return send(res, 401, loginPage(true), 'text/html; charset=utf-8');
+        if (role) { res.writeHead(302, { location: '/', 'set-cookie': `tc=${role}.${sign(role, role === 'admin' ? ADMIN_SECRET : USER_SECRET)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${secureFlag(req)}` }); return res.end(); }
+        failed(req); return send(res, 401, loginPage(true), 'text/html; charset=utf-8');
       }
       return send(res, 200, loginPage(false), 'text/html; charset=utf-8');
     }
