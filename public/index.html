@@ -439,7 +439,7 @@ function dbStore(db) {
 
 function onWriteError(e) {
   const code = e && e.code;
-  if (code === 'invalid_argument' || code === 'not_granted') { ui.readonly = true; toast('No tienes permiso para guardar cambios aquí. Pide acceso de colaborador al dueño.'); render(); }
+  if (code === 'invalid_argument' || code === 'not_granted') { ui.readonly = true; toast('No tienes permiso para guardar cambios. Inicia sesión para editar.'); render(); }
   else if (code === 'quota_exceeded') toast('Se llenó el espacio de datos. Borra partidos antiguos del historial.');
   else toast('No se pudo guardar el último cambio. Revisa tu conexión.');
 }
@@ -709,7 +709,7 @@ function rrDataFor(t, ents, S) {
 /* ---------- rendering ---------- */
 function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === ui.tab ? 'page' : 'false'));
-  $('#save-state').textContent = mode === 'db' ? (ui.readonly ? 'Solo lectura' : 'Guardado en la nube') : mode === 'local' ? 'Guardado en este navegador' : 'Cargando…';
+  $('#save-state').textContent = mode === 'db' ? (ui.readonly ? 'Solo lectura' : 'Guardado en el servidor') : mode === 'local' ? 'Guardado en este navegador' : 'Cargando…';
   const v = $('#view');
   if (mode === 'loading' || !COLLS.every(c => loaded.has(c))) {
     v.innerHTML = `<div class="panel empty"><h3>Cargando tus partidos…</h3><p>Jugadores, torneos e historial aparecen aquí en un momento.</p></div>`;
@@ -717,7 +717,7 @@ function render() {
   }
   if (ui.wantLand) { ui.wantLand = false; landOnTournament(); }
   const html = { partido: viewPartido, torneos: viewTorneos, jugadores: viewJugadores, historial: viewHistorial }[ui.tab]();
-  const roBanner = ui.readonly ? '<div class="banner"><span><b>Modo solo lectura.</b> Puedes ver partidos, torneos y ranking. Para marcar puntos o crear torneos, pide al administrador que te comparta la app como colaborador.</span></div>' : '';
+  const roBanner = ui.readonly ? '<div class="banner"><span><b>Modo solo lectura.</b> Puedes ver partidos, torneos y ranking. Para marcar puntos o crear torneos, <a href="/login"><b>inicia sesión</b></a>.</span></div>' : '';
   v.innerHTML = roBanner + (ui.readonly ? '' : demoBanner()) + html;
   $('#overlay-root').innerHTML = ui.result ? resultDialog() : ui.sch ? schDialog() : '';
 }

@@ -6,8 +6,12 @@ services:
     ports:
       - "3000:3000"
     environment:
-      # Si pones contraseña, todos pueden VER y solo quien entre en /login puede editar.
-      # Déjala vacía para que cualquiera con el enlace pueda editar.
+      # Roles (se entra en /login con la contraseña correspondiente):
+      #   ADMIN_PASSWORD -> administrador: todo, incluido "Reiniciar datos" y /api/export
+      #   EDIT_PASSWORD  -> usuario normal: marca puntos, crea torneos y jugadores
+      #   sin sesión     -> visitante: solo ve
+      # Sin ninguna de las dos, todos son administradores (útil solo en red local).
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
       EDIT_PASSWORD: "${EDIT_PASSWORD:-}"
     volumes:
       - ./data:/data

@@ -24,7 +24,7 @@
   };
   let me = null;
   const getMe = () => me || (me = fetch('/api/me').then(r => r.json()).catch(() => ({ edit: true })));
-  const user = { can: async () => (await getMe()).edit, isOwner: async () => (await getMe()).edit, canEdit: async () => (await getMe()).edit };
+  const user = { can: async () => (await getMe()).edit, isOwner: async () => (await getMe()).admin, canEdit: async () => (await getMe()).edit };
   const downloads = {
     async save({ filename, data }) {
       const blob = data instanceof Blob ? data : new Blob([data]);
@@ -38,7 +38,7 @@
   getMe().then(m => {
     if (!m.protected) return;
     const a = document.createElement('a');
-    a.href = m.edit ? '/logout' : '/login'; a.textContent = m.edit ? 'Salir de edición' : 'Entrar como editor';
+    a.href = m.edit ? '/logout' : '/login'; a.textContent = m.edit ? (m.admin ? 'Admin · salir' : 'Usuario · salir') : 'Iniciar sesión';
     a.style.cssText = 'position:fixed;right:10px;bottom:10px;z-index:70;background:#1e6b3c;color:#fff;padding:8px 12px;border-radius:99px;font:600 13px system-ui;text-decoration:none;opacity:.9';
     document.addEventListener('DOMContentLoaded', () => document.body.appendChild(a));
     if (document.readyState !== 'loading') document.body.appendChild(a);
