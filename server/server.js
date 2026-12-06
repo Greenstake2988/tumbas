@@ -100,6 +100,7 @@ http.createServer(async (req, res) => {
       if (req.method === 'PUT' || req.method === 'DELETE') {
         if (!canEdit(req)) return send(res, 403, { error: 'not_granted' });
         if (c === 'settings' && roleOf(req) !== 'admin') return send(res, 403, { error: 'not_granted' }); // tabla de puntos: solo admin
+        if (c === 'players' && roleOf(req) !== 'admin' && (req.method === 'DELETE' || !db.players[id])) return send(res, 403, { error: 'not_granted' }); // altas y bajas de jugadores: solo admin
         if (req.method === 'PUT') { db[c][id] = JSON.parse(await readBody(req)); } else delete db[c][id];
         persist(); emit(c); return send(res, 200, { ok: true });
       }
