@@ -1676,6 +1676,8 @@ function resultDialog() {
 }
 
 /* --- Jugadores --- */
+// Admin = dueño en la nube o rol admin en el servidor. (viewJugadores tiene su propia variable "mode", por eso se pregunta aquí.)
+const isAdmin = () => mode !== 'db' || !!(ui.diag && ui.diag.owner);
 function viewJugadores() {
   const { elo, eloD, rec: recAll, recS, recD } = stats();
   const mode = ui.rankT === 'elo' || ui.rankT === 'eloD' ? ui.rankT : 'pts', rec = mode === 'elo' ? recS : mode === 'eloD' ? recD : recAll;
@@ -1716,7 +1718,7 @@ function viewJugadores() {
     <p class="muted" style="margin:0">Cada torneo reparte estos puntos según hasta dónde llegó cada jugador o pareja. Puedes cambiarlos y el ranking se recalcula al instante.</p>
     <div class="grid2">${PTS_LABELS.map(([k, l]) => `<label class="field"><span>${l}</span><input type="number" min="0" max="1000" inputmode="numeric" data-pts="${k}" value="${PC[k]}"></label>`).join('')}</div>
     <div class="row"><button class="btn sm" data-a="pts-reset">Restablecer valores</button></div></section>`}
-  ${ui.readonly || (mode === 'db' && !(ui.diag && ui.diag.owner)) ? '' : `<section class="panel">
+  ${ui.readonly || !isAdmin() ? '' : `<section class="panel">
     <h3>Reiniciar datos</h3>
     <p class="muted" style="margin:0">Borra <b>todos</b> los jugadores, partidos, torneos y el ranking para empezar desde cero. No se puede deshacer. Ahora hay ${Object.keys(data.players).length} jugadores, ${Object.keys(data.matches).length} partidos y ${Object.keys(data.tournaments).length} torneos.</p>
     <div class="row"><input type="text" id="reset-text" data-bind="resetText" value="${esc(ui.resetText)}" placeholder="Escribe BORRAR para confirmar" autocomplete="off" style="flex:1 1 220px"><button class="btn danger" data-a="reset-all">Borrar todo</button></div>
