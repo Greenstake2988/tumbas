@@ -1692,7 +1692,7 @@ function viewJugadores() {
   const gb = (v, t) => `<button data-a="rank-g" data-v="${v}" aria-pressed="${ui.rankG === v}">${t} (${cnt[v]})</button>`;
   const rankTitle = ui.rankG === 'h' ? 'Ranking masculino' : ui.rankG === 'm' ? 'Ranking femenil' : 'Sin sexo asignado';
   return `
-  <section class="panel" ${ui.readonly || !isAdmin() ? 'hidden' : ''}>
+  <section class="panel" ${ui.readonly ? 'hidden' : ''}>
     <h2>Jugadores</h2>
     <form class="row" id="player-form">
       <input type="text" id="new-player" data-bind="newPlayer" value="${esc(ui.newPlayer)}" placeholder="Nombre y apellido" style="flex:1 1 220px" autocomplete="off">
@@ -2105,7 +2105,7 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   if (e.target.id === 'player-form') {
     const name = ui.newPlayer.trim();
-    if (!name || ui.readonly || !isAdmin()) return;
+    if (!name || ui.readonly) return;
     if (!ui.newGender) { toast('Elige si es hombre o mujer.'); return; }
     if (Object.values(data.players).some(p => p.name.toLowerCase() === name.toLowerCase())) { toast(`Ya existe un jugador llamado ${name}.`); return; }
     store.put('players', uid(), { name, gender: ui.newGender, createdAt: Date.now() });
