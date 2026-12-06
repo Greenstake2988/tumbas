@@ -66,7 +66,7 @@ const emit = c => { const msg = `data: ${JSON.stringify({ c, docs: db[c] })}\n\n
 
 const send = (res, code, body, type = 'application/json', extra = {}) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', ...extra }); res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
 const readBody = req => new Promise((ok, no) => { let n = 0; const ch = []; req.on('data', d => { n += d.length; if (n > 2e6) { no(new Error('grande')); req.destroy(); } else ch.push(d); }); req.on('end', () => ok(Buffer.concat(ch).toString())); req.on('error', no); });
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 const loginPage = (err) => `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Entrar</title><body style="font:16px system-ui;max-width:340px;margin:12vh auto;padding:16px"><h2>Tumbas Club</h2><p>Entra con tu contraseña de administrador o de usuario.</p>${err ? '<p style="color:#b3261e">Contraseña incorrecta.</p>' : ''}<form method=post action=/login><input type=password name=p placeholder="Contraseña" autofocus style="width:100%;padding:10px;margin-bottom:10px"><button style="padding:10px 16px">Entrar</button></form><p><a href="/">Solo ver</a></p>`;
 
 http.createServer(async (req, res) => {
