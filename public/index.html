@@ -1613,6 +1613,41 @@ async function deliverFile(blob, filename) {
   if (dl) { try { await dl.save({ filename, data: blob }); toast('Listo.'); } catch (e) { if (!e || e.code !== 'declined') toast('No se pudo guardar el archivo.'); } }
   else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('Listo.'); }
 }
+// CSV para Excel/Sheets: con BOM UTF-8; las celdas que empiezan con = + - @ se neutralizan para que no se ejecuten como fórmula.
+const csvCell = v => { let t = v == null ? '' : String(v); if (/^[=+\-@\t\r]/.test(t) && !/^-?\d+([.,]\d+)?$/.test(t)) t = "'" + t; return /[",\n\r;]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+const csvText = (head, rows) => '﻿' + [head, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+const isoDay = ts => ts ? new Date(ts).toISOString().slice(0, 10) : '';
+function buildCsv(kind) {
+  if (kind === 'players') {
+    const { elo, eloD, rec } = stats(), pmap = pointsByPlayer(), sum = id => (pmap[id] || []).reduce((n, x) => n + x.pts, 0);
+    const rows = Object.entries(data.players).sort((a, b) => a[1].name.localeCompare(b[1].name, 'es')).map(([id, p]) => {
+      const x = rec[id];
+      return [p.name, p.gender === 'h' ? 'Hombre' : p.gender === 'm' ? 'Mujer' : '', sum(id), Math.round(elo[id]), x.pj ? Math.round(eloD[id]) : '', x.pj, x.g, x.p, x.pj ? Math.round(100 * x.g / x.pj) + '%' : ''];
+    });
+    return csvText(['Jugador', 'Sexo', 'Puntos de torneo', 'Elo individual', 'Elo dobles', 'Partidos', 'Ganados', 'Perdidos', '% victorias'], rows);
+  }
+  if (kind === 'matches') {
+    const rows = Object.entries(data.matches).filter(([, m]) => m.status === 'done' && m.sides).sort((a, b) => (a[1].endedAt || 0) - (b[1].endedAt || 0)).map(([, m]) => {
+      const t = m.tId && data.tournaments[m.tId], dbl = m.sides[0].length > 1;
+      return [isoDay(m.endedAt), t ? t.name : 'Amistoso', t ? stageText(t, m) : '', dbl ? (m.mixed ? 'Mixto' : 'Dobles') : 'Individual', sideName(m.sides[0]), sideName(m.sides[1]), scoreText(m), m.winner != null ? sideName(m.sides[m.winner]) : '', m.retired ? 'Sí' : '', cfgText(m.cfg)];
+    });
+    return csvText(['Fecha', 'Torneo', 'Fase', 'Modalidad', 'Lado A', 'Lado B', 'Marcador', 'Ganador', 'Retiro o W.O.', 'Formato'], rows);
+  }
+  const rows = Object.entries(data.tournaments).sort((a, b) => (a[1].createdAt || 0) - (b[1].createdAt || 0)).map(([id, t0]) => {
+    const t = { ...t0, id }, ch = tChampion(t);
+    return [t0.name, isoDay(t0.createdAt), t0.type === 'ko' ? 'Eliminación directa' : t0.type === 'grp' ? 'Fase de grupos' : 'Liguilla', tStages(t).length, partLabel(t0.kind, t0.players.length), plainText(tStatus(t)), ch ? entName(ch) : ''];
+  });
+  return csvText(['Torneo', 'Creado', 'Sistema', 'Fases', 'Participantes', 'Estado', 'Campeón'], rows);
+}
+async function exportData(kind) {
+  if (ui.readonly || !isAdmin()) return;
+  const day = new Date().toISOString().slice(0, 10);
+  try {
+    if (kind === 'backup') await deliverFile(new Blob([JSON.stringify({ players: data.players, matches: data.matches, tournaments: data.tournaments, settings: data.settings, at: Date.now() })], { type: 'application/json' }), `tumbas-respaldo-${day}.json`);
+    else await deliverFile(new Blob([buildCsv(kind)], { type: 'text/csv' }), `tumbas-${{ players: 'jugadores', matches: 'partidos', tournaments: 'torneos' }[kind]}-${day}.csv`);
+  } catch (e) { toast('No se pudo crear el archivo.'); }
+}
+
 async function exportRanking() {
   if (ui.pdfBusy) return;
   ui.pdfBusy = true; toast('Preparando la imagen…');
@@ -1719,6 +1754,10 @@ function viewJugadores() {
     <p class="muted" style="margin:0">Cada torneo reparte estos puntos según hasta dónde llegó cada jugador o pareja. Puedes cambiarlos y el ranking se recalcula al instante.</p>
     <div class="grid2">${PTS_LABELS.map(([k, l]) => `<label class="field"><span>${l}</span><input type="number" min="0" max="1000" inputmode="numeric" data-pts="${k}" value="${PC[k]}"></label>`).join('')}</div>
     <div class="row"><button class="btn sm" data-a="pts-reset">Restablecer valores</button></div></section>`}
+  ${ui.readonly || !isAdmin() ? '' : `<section class="panel"><h3>Respaldo y exportar</h3>
+    <p class="muted" style="margin:0">Descargas para guardar fuera del servidor o abrir en Excel o Google Sheets. El servidor además guarda una copia automática cada día (se conservan 30).</p>
+    <div class="row"><button class="btn primary" data-a="dl" data-k="backup">Respaldo completo (.json)</button><button class="btn" data-a="dl" data-k="players">Jugadores y ranking (.csv)</button><button class="btn" data-a="dl" data-k="matches">Partidos (.csv)</button><button class="btn" data-a="dl" data-k="tournaments">Torneos (.csv)</button></div>
+  </section>`}
   ${ui.readonly || !isAdmin() ? '' : `<section class="panel">
     <h3>Reiniciar datos</h3>
     <p class="muted" style="margin:0">Borra <b>todos</b> los jugadores, partidos, torneos y el ranking para empezar desde cero. No se puede deshacer. Ahora hay ${Object.keys(data.players).length} jugadores, ${Object.keys(data.matches).length} partidos y ${Object.keys(data.tournaments).length} torneos.</p>
@@ -1890,6 +1929,7 @@ function act(a, d) {
       ui.tId = id;
       break;
     }
+    case 'dl': exportData(d.k); return;
     case 'dock-export': dockExport(); return;
     case 'rank-img': exportRanking(); return;
     case 't-pdf': exportFile('pdf'); return;
