@@ -172,6 +172,7 @@ input[type="text"]:focus, input[type="date"]:focus, input[type="time"]:focus, se
 .steps li.on span { background: #1e6b3c; color: #fff; border-color: #1e6b3c; }
 .steps li.done button { color: #1e6b3c; border-color: #1e6b3c; cursor: pointer; }
 .steps li:not(.on):not(.done) span { opacity: .55; }
+.team-new { display: flex; flex-direction: column; gap: 10px; border: 2px solid #1e6b3c; border-radius: 12px; padding: 12px; background: rgba(30,107,60,.05); }
 #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; z-index: 60; max-width: calc(100% - 32px); font-size: .9rem; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style></head><body><header class="top">
@@ -1101,11 +1102,15 @@ const gTag = p => p.gender === 'h' ? ' · H' : p.gender === 'm' ? ' · M' : '';
 function teamBuilder(n) {
   const used = new Set(n.sel.flatMap(id => (n.teams[id] || { players: [] }).players));
   const free = playersSorted().filter(([id, p]) => !used.has(id) && (!n.gf || p.gender === n.gf));
-  return `<div class="field"><span>Equipos (el orden en que los agregues es el orden de cabezas de serie)</span>
-    <input type="text" id="tnew-tm" data-bind="tnew.tmName" value="${esc(n.tmName)}" placeholder="Nombre del equipo, ej. Equipo 1" autocomplete="off">
-    <span class="muted" style="font-size:.9rem">Toca a los jugadores de este equipo (${n.tmSel.length} elegido${n.tmSel.length === 1 ? '' : 's'})</span>
+  const k = n.sel.length + 1, cnt = n.tmSel.length;
+  return `<div class="team-new">
+    <div class="row between"><b>Nuevo equipo (será el ${k}º)</b><span class="muted" style="font-size:.85rem">${n.sel.length} agregado${n.sel.length === 1 ? '' : 's'}</span></div>
+    <div class="row" style="flex-wrap:nowrap"><input type="text" id="tnew-tm" data-bind="tnew.tmName" value="${esc(n.tmName)}" placeholder="Nombre, ej. Equipo ${k}" autocomplete="off" style="flex:1 1 auto;min-width:0">
+      <button class="btn primary" data-a="tm-add" ${ui.readonly ? 'disabled' : ''} style="white-space:nowrap">＋ Agregar equipo${cnt ? ` (${cnt})` : ''}</button></div>
+    <span class="muted" style="font-size:.9rem">Toca a los jugadores de este equipo (libres: ${free.length})</span>
     ${free.length ? `<div class="chiplist">${free.map(([id, p]) => `<button type="button" class="chip" data-a="tm-toggle" data-id="${esc(id)}" aria-pressed="${n.tmSel.includes(id)}">${esc(p.name)}${gTag(p)}</button>`).join('')}</div>` : `<p class="muted" style="margin:0">${Object.keys(data.players).length ? 'Ya no quedan jugadores libres.' : 'Primero agrega jugadores en la pestaña Jugadores.'}</p>`}
-    <div class="row"><button class="btn" data-a="tm-add" ${ui.readonly ? 'disabled' : ''}>Agregar equipo</button></div></div>`;
+    ${cnt ? `<div class="muted" style="font-size:.9rem">En este equipo: <b>${n.tmSel.map(id => esc(shortOne(pname(id)))).join(', ')}</b></div>` : ''}
+    </div>`;
 }
 // Equipos a los que les falta gente (o sexo asignado) para los partidos dados.
 function teamsLacking(ids, rubs) {
