@@ -167,8 +167,11 @@ input[type="text"]:focus, input[type="date"]:focus, input[type="time"]:focus, se
 .dialog { background: var(--surface); border-radius: 14px; padding: 20px; width: min(440px, 100%); display: flex; flex-direction: column; gap: 14px; border: 1px solid var(--line); }
 .err { color: var(--danger); font-size: .88rem; }
 
-.summary { background: var(--bg, #f3f6f4); border-radius: 10px; padding: 10px 12px; font-size: .92rem; }
-.more { display: flex; flex-direction: column; gap: 12px; border-top: 1px dashed rgba(0,0,0,.15); padding-top: 12px; }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; font-size: .82rem; }
+.steps li span, .steps li button { display: inline-block; padding: 4px 10px; border-radius: 99px; border: 1px solid rgba(0,0,0,.12); background: none; font: inherit; color: inherit; }
+.steps li.on span { background: #1e6b3c; color: #fff; border-color: #1e6b3c; }
+.steps li.done button { color: #1e6b3c; border-color: #1e6b3c; cursor: pointer; }
+.steps li:not(.on):not(.done) span { opacity: .55; }
 #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; z-index: 60; max-width: calc(100% - 32px); font-size: .9rem; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style></head><body><header class="top">
@@ -1009,61 +1012,87 @@ function viewTorneos() {
     const tt = { ...x, id };
     const st = tStatus(tt);
     return `<div class="item"><div class="grow"><b>${esc(x.name)}</b> ${x.demo ? '<span class="tag demo">Ejemplo</span>' : ''}<div class="muted">${(x.type === 'ko' ? 'Eliminación directa' : x.type === 'grp' ? `Fase de grupos (${x.groups.length} grupos)` : 'Liguilla (todos contra todos)') + (tStages(tt).length > 1 ? ` · ${tStages(tt).length} fases` : '')} · ${partLabel(x.kind, x.players.length)} · ${st}</div></div><button class="btn sm" data-a="t-open" data-id="${esc(id)}">Abrir</button></div>`;
-  }).join('')}</div>` : `<div class="empty"><p>Todavía no hay torneos. Crea el primero abajo.</p></div>`;
+  }).join('')}</div>` : `<div class="empty"><p>Todavía no hay torneos. Toca «+ Nuevo torneo» para crear el primero.</p></div>`;
   const n = ui.tnew;
   const ps = playersSorted();
   if (ui.readonly) return `<section class="panel"><h2>Torneos</h2>${listHtml}</section>`;
-  return `
-  <section class="panel"><h2>Torneos</h2>${listHtml}</section>
-  <section class="panel">
-    <h2>Nuevo torneo</h2>
-    <div class="field"><span>Empezar rápido con una plantilla</span><div class="chiplist">${TPLS.map(([k, l]) => `<button type="button" class="chip" data-a="tpl" data-v="${k}" aria-pressed="${n.tpl === k}">${l}</button>`).join('')}</div></div>
-    <div class="grid2">
-      <label class="field"><span>Nombre</span><input type="text" id="tnew-name" data-bind="tnew.name" value="${esc(n.name)}" placeholder="Ej. Torneo del club, marzo"></label>
-      <div class="field"><span>Sistema</span><div class="seg" role="group">
-        <button data-a="t-type" data-v="ko" aria-pressed="${n.type === 'ko'}">Eliminación directa</button>
-        <button data-a="t-type" data-v="rr" aria-pressed="${n.type === 'rr'}">Liguilla</button>
-        <button data-a="t-type" data-v="grp" aria-pressed="${n.type === 'grp'}">Fase de grupos</button></div></div>
-    </div>
-    ${n.type === 'grp' ? `<div class="grid2"><label class="field"><span>Número de grupos</span><select id="tnew-groups" data-bind="tnew.groups" data-num>${[2, 3, 4, 5, 6, 7, 8].map(k => `<option value="${k}" ${n.groups === k ? 'selected' : ''}>${k} grupos</option>`).join('')}</select></label></div>
-` : ''}
-    ${kindField('t-kind', n.kind, true)}
+  // Mientras se arma un torneo nuevo no se muestra la lista, para no distraer.
+  if (n.open) return newTournamentWizard(n, ps);
+  return `<section class="panel"><div class="row between"><h2>Torneos</h2><button class="btn primary" data-a="t-new">+ Nuevo torneo</button></div>${listHtml}</section>`;
+}
+
+// --- Nuevo torneo por pasos: cada paso muestra solo lo suyo y "Siguiente" revisa antes de avanzar ---
+const who3 = n => n.kind === 'teams' ? 'equipos' : n.kind !== 'singles' ? 'parejas' : 'jugadores';
+function tnewSteps(n) {
+  return [['base', 'Nombre y tipo'], ['gente', n.kind === 'teams' ? 'Equipos' : n.kind !== 'singles' ? 'Parejas' : 'Jugadores'],
+    ...(n.type === 'grp' ? [['grupos', 'Grupos']] : []), ['juego', n.kind === 'teams' ? 'Partidos y formato' : 'Formato'], ['rev', 'Revisar y crear']];
+}
+// Revisa el paso actual; devuelve el error o ''.
+function tnewStepErr(n, key) {
+  const w = who3(n);
+  if (key === 'base' && !n.name.trim()) return 'Ponle nombre al torneo.';
+  if (key === 'gente') {
+    const min = n.type === 'grp' ? n.groups * 2 : n.type === 'ko' ? 2 : 3;
+    if (n.sel.length < min) return n.type === 'grp' ? `Con ${n.groups} grupos necesitas al menos ${min} ${w} (2 por grupo).` : `Elige al menos ${min} ${w}.`;
+    if (n.type === 'rr' && n.sel.length > 12) return `Para una liguilla usa hasta 12 ${w}.`;
+  }
+  if (key === 'grupos') {
+    const gs = n.gmode === 'manual' ? assignGroups(n.sel, n.groups, n.gassign) : snakeGroups(n.sel, n.groups);
+    if (gs.some(g => g.length < 2)) return `Cada grupo necesita al menos 2 ${w}.`;
+  }
+  if (key === 'juego' && n.kind === 'teams') {
+    if (!n.rubs.length) return 'Agrega al menos un partido para cada enfrentamiento.';
+    const short = teamsLacking(n.sel, n.rubs);
+    if (short.length) return `Faltan jugadores (o su sexo asignado) para esos partidos en: ${short.join(', ')}.`;
+  }
+  return '';
+}
+function newTournamentWizard(n, ps) {
+  const steps = tnewSteps(n), i = Math.min(n.step || 0, steps.length - 1), [key, title] = steps[i];
+  const pills = `<ol class="steps">${steps.map(([k, l], j) => `<li class="${j === i ? 'on' : j < i ? 'done' : ''}">${j < i ? `<button type="button" data-a="t-step" data-v="${j}">${j + 1}. ${l}</button>` : `<span>${j + 1}. ${l}</span>`}</li>`).join('')}</ol>`;
+  let body = '';
+  if (key === 'base') body = `
+    <label class="field"><span>Nombre</span><input type="text" id="tnew-name" data-bind="tnew.name" value="${esc(n.name)}" placeholder="Ej. Torneo del club, marzo"></label>
+    <div class="field"><span>Sistema</span><div class="seg" role="group">
+      <button data-a="t-type" data-v="ko" aria-pressed="${n.type === 'ko'}">Eliminación directa</button>
+      <button data-a="t-type" data-v="rr" aria-pressed="${n.type === 'rr'}">Liguilla</button>
+      <button data-a="t-type" data-v="grp" aria-pressed="${n.type === 'grp'}">Fase de grupos</button></div></div>
+    ${n.type === 'grp' ? `<label class="field"><span>Número de grupos</span><select id="tnew-groups" data-bind="tnew.groups" data-num>${[2, 3, 4, 5, 6, 7, 8].map(k => `<option value="${k}" ${n.groups === k ? 'selected' : ''}>${k} grupos</option>`).join('')}</select></label>` : ''}
+    ${kindField('t-kind', n.kind, true)}`;
+  if (key === 'gente') body = `
     ${n.kind === 'mixed' ? '' : `<div class="field"><span>Mostrar jugadores</span><div class="seg" role="group" aria-label="Filtrar por sexo">${[['', 'Todos'], ['h', 'Hombres'], ['m', 'Mujeres']].map(([v, l]) => `<button type="button" data-a="t-gf" data-v="${v}" aria-pressed="${n.gf === v}">${l}</button>`).join('')}</div></div>`}
     ${n.kind === 'teams' ? teamBuilder(n) : n.kind !== 'singles' ? pairBuilder(n) : `<div class="field"><span>Jugadores (toca para elegir; el orden de selección es el orden de cabezas de serie)</span>
       ${ps.filter(([, p]) => !n.gf || p.gender === n.gf).length ? `<div class="chiplist">${ps.filter(([, p]) => !n.gf || p.gender === n.gf).map(([id, p]) => `<button class="chip" data-a="t-toggle" data-id="${esc(id)}" aria-pressed="${n.sel.includes(id)}">${esc(p.name)}</button>`).join('')}</div>` : `<p class="muted">${ps.length ? 'No hay jugadores con ese sexo asignado. Asígnalo en la pestaña Jugadores.' : 'Primero agrega jugadores en la pestaña Jugadores.'}</p>`}
     </div>`}
-    ${n.sel.length ? `<div class="field"><span>Cabezas de serie</span><ol class="seeds">${n.sel.map(id => `<li>${esc(entName(id))}${n.kind === 'teams' && n.teams[id] ? ` <span class="muted">(${esc(shortIds(n.teams[id].players))})</span>` : ''}${n.kind !== 'singles' ? ` <button class="btn sm danger" data-a="t-rmpair" data-id="${esc(id)}" aria-label="Quitar ${n.kind === 'teams' ? 'equipo' : 'pareja'} ${esc(entName(id))}">×</button>` : ''}</li>`).join('')}</ol>
-      <div class="row"><button class="btn sm" data-a="t-clear">Quitar todos</button></div></div>` : ''}
-    <div class="summary"><b>${n.kind === 'teams' ? 'Partidos y formato' : 'Formato'}:</b> ${esc(tnewSummary(n))}</div>
-    <div class="row"><button type="button" class="btn sm" data-a="t-more" aria-expanded="${!!n.more}">${n.more ? 'Ocultar opciones ▴' : 'Más opciones ▾'}</button></div>
-    ${n.more ? `<div class="more">
-      ${n.type === 'grp' && n.sel.length >= 2 ? `<h3>Armado de grupos</h3>${groupPicker('tnew', n, n.sel, n.groups)}` : ''}
-      ${n.sel.length ? `<h3>Cabezas de serie</h3><div class="row"><button class="btn sm" data-a="t-rank">Ordenar por ranking</button>
-        <label class="check"><input type="checkbox" id="tnew-shuffle" data-bind="tnew.shuffle" ${n.shuffle ? 'checked' : ''}> Sorteo aleatorio (sin cabezas de serie)</label></div>` : ''}
-      ${n.kind === 'teams' ? rubBuilder(n) : `<h3>${n.type === 'grp' ? 'Formato de la fase de grupos' : 'Formato de juego'}</h3>` + cfgFields('tnew', n)}
-    </div>` : ''}
-    <div class="row"><button class="btn primary" data-a="t-create" ${ui.readonly ? 'disabled' : ''}>Crear torneo</button>${n.err ? `<span class="err">${esc(n.err)}</span>` : ''}</div>
+    ${n.sel.length ? `<div class="field"><span>Cabezas de serie (${n.sel.length})</span><ol class="seeds">${n.sel.map(id => `<li>${esc(entName(id))}${n.kind === 'teams' && n.teams[id] ? ` <span class="muted">(${esc(shortIds(n.teams[id].players))})</span>` : ''}${n.kind !== 'singles' ? ` <button class="btn sm danger" data-a="t-rmpair" data-id="${esc(id)}" aria-label="Quitar ${n.kind === 'teams' ? 'equipo' : 'pareja'} ${esc(entName(id))}">×</button>` : ''}</li>`).join('')}</ol>
+      <div class="row"><button class="btn sm" data-a="t-rank">Ordenar por ranking</button><button class="btn sm" data-a="t-clear">Quitar todos</button>
+      <label class="check"><input type="checkbox" id="tnew-shuffle" data-bind="tnew.shuffle" ${n.shuffle ? 'checked' : ''}> Sorteo aleatorio (sin cabezas de serie)</label></div></div>` : ''}`;
+  if (key === 'grupos') body = `
+    <p class="muted" style="margin:0;font-size:.9rem">Cada grupo es una liguilla. Se reparten en serpiente según los cabezas de serie (1º al grupo A, 2º al B… y de regreso), o los armas tú.</p>
+    ${groupPicker('tnew', n, n.sel, n.groups)}
+    ${n.gmode === 'manual' ? '' : `<div class="list">${snakeGroups(n.sel, n.groups).map((g, gi) => `<div class="item"><b style="width:70px">Grupo ${GL[gi]}</b><span class="grow muted">${g.map(e => esc(entName(e))).join(', ')}</span></div>`).join('')}</div>`}`;
+  if (key === 'juego') body = n.kind === 'teams' ? rubBuilder(n) : `${n.type === 'grp' ? '<p class="muted" style="margin:0;font-size:.9rem">Formato de la fase de grupos. El de las fases siguientes lo eliges al crearlas.</p>' : ''}${cfgFields('tnew', n)}`;
+  if (key === 'rev') {
+    const sys = n.type === 'ko' ? 'Eliminación directa' : n.type === 'rr' ? 'Liguilla (todos contra todos)' : `Fase de grupos (${n.groups} grupos)`;
+    const gs = n.type === 'grp' ? (n.gmode === 'manual' ? assignGroups(n.sel, n.groups, n.gassign) : snakeGroups(n.sel, n.groups)) : null;
+    const row = (l, v) => `<div class="item"><b style="width:110px">${l}</b><span class="grow">${v}</span></div>`;
+    body = `<div class="list">
+      ${row('Nombre', esc(n.name))}${row('Sistema', sys)}${row('Participantes', esc(partLabel(n.kind, n.sel.length)) + (n.shuffle ? ' · sorteo aleatorio' : ''))}
+      ${gs ? gs.map((g, gi) => row('Grupo ' + GL[gi], g.map(e => esc(entName(e))).join(', '))).join('') : row('Orden', n.sel.map(e => esc(entName(e))).join(', '))}
+      ${n.kind === 'teams' ? row('Partidos', n.rubs.map(r => `${esc(rubLabel(r))} (${rubPts(r)} pt${rubPts(r) > 1 ? 's' : ''})`).join(', ')) + row('Formato', n.diffFmt ? n.rubs.map(r => esc(cfgText(r.cfg))).join(' / ') : esc(cfgText(buildCfg(n, 0)))) : row('Formato', esc(cfgText(buildCfg(n, 0))))}
+    </div>`;
+  }
+  const last = i === steps.length - 1;
+  return `<div class="row"><button class="btn" data-a="t-new-cancel">← Volver a los torneos</button></div>
+  <section class="panel">
+    <h2>Nuevo torneo</h2>${pills}
+    <h3>${i + 1}. ${title}</h3>
+    ${body}
+    ${n.err ? `<div class="err">${esc(n.err)}</div>` : ''}
+    <div class="row between">${i ? '<button class="btn" data-a="t-prev">← Atrás</button>' : '<span></span>'}${last ? `<button class="btn primary" data-a="t-create" ${ui.readonly ? 'disabled' : ''}>Crear torneo</button>` : '<button class="btn primary" data-a="t-next">Siguiente →</button>'}</div>
   </section>`;
 }
 
-// Plantillas de "Nuevo torneo": llenan sistema, participantes, partidos y formato de un toque.
-const TPLS = [['club', 'Equipos del club'], ['ko', 'Individual · eliminación'], ['grpd', 'Dobles · grupos y final'], ['rr', 'Liguilla individual']];
-const SETS3 = { fmt: 'sets', bestOf: 3, games: 6, tiebreak: true, superTB: true, noAd: false, winBy2: false };
-function applyTpl(k) {
-  const n = ui.tnew;
-  n.tpl = k; n.err = '';
-  if (k === 'club') { n.type = 'grp'; n.groups = 2; n.rubs = []; act0('t-kind', { v: 'teams' }); return; }
-  if (k === 'ko') { n.type = 'ko'; act0('t-kind', { v: 'singles' }); }
-  if (k === 'grpd') { n.type = 'grp'; n.groups = 2; act0('t-kind', { v: 'doubles' }); }
-  if (k === 'rr') { n.type = 'rr'; act0('t-kind', { v: 'singles' }); }
-  Object.assign(n, SETS3);
-}
-// Resumen de lo que se va a usar, para que lo avanzado pueda quedar escondido.
-function tnewSummary(n) {
-  if (n.kind !== 'teams') return cfgText(buildCfg(n, 0));
-  const tot = n.rubs.reduce((a, r) => a + rubPts(r), 0);
-  return `${n.rubs.length} partido${n.rubs.length === 1 ? '' : 's'} (${n.rubs.map(r => rubLabel(r).replace('Individual ', '').replace('Dobles mixto', 'mixto') + ' ' + rubPts(r)).join(', ')}; ${tot} pts) · ${n.diffFmt ? 'formato distinto por partido' : cfgText(buildCfg(n, 0))}`;
-}
 const partLabel = (kind, n) => kind === 'teams' ? `Por equipos · ${n} equipos` : kind === 'mixed' ? `Mixto · ${n} parejas` : kind === 'doubles' ? `Dobles · ${n} parejas` : `${n} jugadores`;
 
 // --- Torneo por equipos: armado de equipos, partidos de cada enfrentamiento y pantalla del enfrentamiento ---
@@ -1315,7 +1344,7 @@ const FASE_UI = (t, last) => {
   const o = ui.po, key = t.id + ':' + (last.idx);
   if (o.forT !== key) {
     const c = last.cfg || t.cfg || {}, gs = last.groups || [];
-    Object.assign(o, { forT: key, more: false, quick: null, teamFmt: 'keep', rubMode: 'keep', rubs: rubsFor(t, last.idx).map((r, i) => ({ ...clone(r), cfg: clone(rubCfgFor(t, last.idx, i)) })), rubK: 'hs', rubP: 1, diffFmt: false, manual: null, gmode: 'auto', gassign: {}, type: 'ko', groups: 2, rounds: 0, per: gs.length > 1 ? 2 : Math.min(4, Math.max(2, ...gs.map(g => g.length), 2)), extra: 0, fmt: c.mode === 'death' ? 'death' + c.target : 'sets', winBy2: !!c.winBy2, bestOf: c.bestOf || 3, games: c.games || 6, tiebreak: c.tiebreak !== false, superTB: !!c.superTB, noAd: !!c.noAd });
+    Object.assign(o, { forT: key, teamFmt: 'keep', rubMode: 'keep', rubs: rubsFor(t, last.idx).map((r, i) => ({ ...clone(r), cfg: clone(rubCfgFor(t, last.idx, i)) })), rubK: 'hs', rubP: 1, diffFmt: false, manual: null, gmode: 'auto', gassign: {}, type: 'ko', groups: 2, rounds: 0, per: gs.length > 1 ? 2 : Math.min(4, Math.max(2, ...gs.map(g => g.length), 2)), extra: 0, fmt: c.mode === 'death' ? 'death' + c.target : 'sets', winBy2: !!c.winBy2, bestOf: c.bestOf || 3, games: c.games || 6, tiebreak: c.tiebreak !== false, superTB: !!c.superTB, noAd: !!c.noAd });
   }
   return o;
 };
@@ -1330,15 +1359,6 @@ function gpool(t, last, o) {
 }
 
 // Panel para crear la siguiente fase cuando la última ya terminó. Cada fase es libre: tipo, cuántos pasan y formato.
-// Lo más común al terminar una fase: eliminación directa hasta la final con los primeros (o los que siguen vivos).
-function quickStage(t, last) {
-  const name = n => n === 2 ? 'la final' : n === 4 ? 'semifinales y final' : n === 8 ? 'cuartos, semifinales y final' : 'la eliminación directa hasta la final';
-  if (last.type === 'ko') { const n = koSurvivors(t, last).length; return n >= 2 ? { per: 0, label: `Crear ${name(n)}`, why: `Siguen ${n} con vida: se juega hasta que salga el campeón.` } : null; }
-  const G = last.groups.length, maxG = Math.max(...last.groups.map(g => g.length));
-  if (G > 1) return { per: 1, label: `Crear ${name(G)}`, why: `Pasan los primeros de cada grupo (${G}) y se juega hasta que salga el campeón.` };
-  const per = Math.min(4, maxG); if (per < 2) return null;
-  return { per, label: `Crear ${name(per)}`, why: `Pasan los ${per} primeros de la liguilla y se juega hasta que salga el campeón.` };
-}
 function nextStageHtml(t) {
   if (ui.readonly) return '';
   const sts = tStages(t), last = sts[sts.length - 1], N = sts.length + 1;
@@ -1348,10 +1368,6 @@ function nextStageHtml(t) {
     return `<section class="panel"><h3>Siguiente fase</h3><p class="muted" style="margin:0">Cuando termine la fase actual${left ? ` (faltan ${left} partidos)` : ''} podrás crear la fase ${N}: elegir cuántos pasan, el tipo (eliminación o grupos) y el formato de juego.</p></section>`;
   }
   const o = FASE_UI(t, last);
-  if (!o.more) { const q = quickStage(t, last); o.quick = q; if (q) return `<section class="panel"><h3>Siguiente fase</h3>
-    <p class="muted" style="margin:0">${esc(q.why)}</p>
-    <div class="row"><button class="btn primary" data-a="t-stage-quick">${esc(q.label)}</button></div>
-    <div class="row"><button type="button" class="btn sm" data-a="po-more">Personalizar ▾</button></div></section>`; }
   let pool, intro, pick = '', gp = null;
   if (last.type === 'ko') {
     pool = koSurvivors(t, last).map(p => ({ p, tag: entName(p) }));
@@ -1379,7 +1395,7 @@ function nextStageHtml(t) {
       <button type="button" data-a="po-type" data-v="grp" aria-pressed="${o.type === 'grp'}">Grupos / liguilla</button></div></div>`;
   const koOpts = o.type === 'ko' ? `<label class="field"><span>Cuántas rondas se juegan en esta fase</span><select id="po-rounds" data-bind="po.rounds" data-num>${Array.from({ length: nR }, (_, i) => i + 1).map(k => `<option value="${k}" ${R === k ? 'selected' : ''}>${k === nR ? `Hasta la final (sale el campeón)` : `${k} ronda${k > 1 ? 's' : ''}, hasta ${roundName(k - 1, nR).toLowerCase()} (pasan ${bracket / 2 ** k})`}</option>`).join('')}</select></label>
     <p class="muted" style="margin:0;font-size:.88rem">${bracket > size ? `Cuadro de ${bracket}: ${bracket - size} pasan directo con bye. ` : ''}${R < nR ? `Después podrás crear otra fase con los ${bracket / 2 ** R} que sigan, con otro formato.` : ''}</p>` : `<label class="field"><span>Número de grupos</span><select id="po-groups" data-bind="po.groups" data-num>${Array.from({ length: Gmax }, (_, i) => i + 1).map(k => `<option value="${k}" ${o.groups === k ? 'selected' : ''}>${k === 1 ? '1 grupo (liguilla)' : k + ' grupos'}</option>`).join('')}</select></label>${o.groups > 1 ? groupPicker('po', o, pool.map(x => x.p), o.groups) : ''}`;
-  return `<section class="panel"><div class="row between"><h3>Crear la fase ${N}</h3>${o.quick ? '<button type="button" class="btn sm" data-a="po-more">Opción rápida ▴</button>' : ''}</div>
+  return `<section class="panel"><h3>Crear la fase ${N}</h3>
     <p class="muted" style="margin:0">${intro} Cada fase es independiente: puede tener otro tipo y otro formato que la anterior.</p>
     ${pick}
     ${gp && o.manual ? `<div class="field"><span>Toca para marcar quién pasa (${size} elegidos). Útil si alguien se retiró y entra otra persona.</span><div class="chiplist">${gp.all.map(x => `<button type="button" class="chip" data-a="q-toggle" data-id="${esc(x.p)}" aria-pressed="${o.manual.includes(x.p)}">${esc(x.tag)}</button>`).join('')}</div><div class="row"><button class="btn sm" data-a="q-auto">Volver a automático</button></div></div>`
@@ -2038,8 +2054,6 @@ function entrantsFor(tId, st, round, slot) {
   return String(slot).split('|');
 }
 
-// Ejecuta una acción sin volver a dibujar (para combinarla dentro de otra).
-function act0(a, d) { const r = render; render = () => {}; try { act(a, d); } finally { render = r; } }
 function act(a, d) {
   switch (a) {
     case 'tab': ui.tab = d.tab; ui.armed = null; ui.tie = null; if (d.tab !== 'partido') ui.liveId = null; window.scrollTo(0, 0); break;
@@ -2116,11 +2130,12 @@ function act(a, d) {
       })();
       break;
     }
-    case 't-type': ui.tnew.type = d.v; ui.tnew.tpl = ''; break;
-    case 'tpl': applyTpl(d.v); break;
-    case 't-more': ui.tnew.more = !ui.tnew.more; break;
-    case 'po-more': ui.po.more = !ui.po.more; break;
-    case 't-stage-quick': { const q = ui.po.quick; if (!q) break; Object.assign(ui.po, { manual: null, type: 'ko', rounds: 0, per: q.per, extra: 0, rubMode: 'keep', teamFmt: 'keep' }); return act('t-stage', {}); }
+    case 't-type': ui.tnew.type = d.v; break;
+    case 't-new': ui.tnew.open = true; ui.tnew.err = ''; window.scrollTo(0, 0); break;
+    case 't-new-cancel': ui.tnew.open = false; ui.tnew.err = ''; window.scrollTo(0, 0); break;
+    case 't-next': { const n = ui.tnew, steps = tnewSteps(n), i = Math.min(n.step || 0, steps.length - 1); n.err = tnewStepErr(n, steps[i][0]); if (!n.err) n.step = i + 1; window.scrollTo(0, 0); break; }
+    case 't-prev': ui.tnew.err = ''; ui.tnew.step = Math.max(0, (ui.tnew.step || 0) - 1); window.scrollTo(0, 0); break;
+    case 't-step': ui.tnew.err = ''; ui.tnew.step = Number(d.v); break;
     case 't-gf': ui.tnew.gf = d.v; break;
     case 't-kind': {
       const n = ui.tnew; n.kind = d.v; n.sel = []; n.pm = n.pw = ''; n.err = ''; n.teams = {}; n.tmName = ''; n.tmSel = [];
@@ -2214,7 +2229,7 @@ function act(a, d) {
         if (t.groups.some(g => g.length > 12)) { n.err = 'Un grupo no puede tener más de 12.'; break; }
       }
       store.put('tournaments', id, t);
-      ui.tnew = { ...ui.tnew, name: '', sel: [], pm: '', pw: '', err: '', teams: {}, tmName: '', tmSel: [] };
+      ui.tnew = { ...ui.tnew, name: '', sel: [], pm: '', pw: '', err: '', teams: {}, tmName: '', tmSel: [], step: 0, open: false };
       ui.tId = id;
       break;
     }
