@@ -396,7 +396,7 @@ const ui = {
   tab: 'partido', liveId: null, tId: null, armed: null, readonly: false, result: null,
   setup: { doubles: false, mixed: false, a1: '', a2: '', b1: '', b2: '', fmt: 'sets', winBy2: false, bestOf: 3, games: 6, tiebreak: true, superTB: false, noAd: false, firstServer: 0 },
   po: { teamFmt: 'keep', gmode: 'auto', gassign: {}, type: 'ko', groups: 2, rounds: 0, forT: '', per: 2, extra: 0, fmt: 'sets', winBy2: false, bestOf: 3, games: 6, tiebreak: true, superTB: false, noAd: false },
-  tnew: { gmode: 'auto', gassign: {}, gf: '', groups: 2, name: '', type: 'ko', kind: 'singles', pm: '', pw: '', sel: [], teams: {}, tmName: '', tmSel: [], rubs: [], rubK: 'hs', rubP: 1, sameFmt: false, fmt: 'sets', winBy2: false, bestOf: 3, games: 6, tiebreak: true, superTB: true, noAd: false, shuffle: false, err: '' },
+  tnew: { gmode: 'auto', gassign: {}, gf: '', groups: 2, name: '', type: 'ko', kind: 'singles', pm: '', pw: '', sel: [], teams: {}, tmName: '', tmSel: [], rubs: [], rubK: 'hs', rubP: 1, diffFmt: false, fmt: 'sets', winBy2: false, bestOf: 3, games: 6, tiebreak: true, superTB: true, noAd: false, shuffle: false, err: '' },
   add: { id: '', g: 0 }, sch: null, tie: null, noticeText: '', shift: { min: 30, day: todayISO(), notice: true, msg: '' }, newPlayer: '', newGender: '', resetText: '', rankG: 'h', rankT: 'pts', topN: 10,
 };
 
@@ -1063,16 +1063,17 @@ function teamsLacking(ids, rubs) {
   return short;
 }
 function rubBuilder(n, p = 'tnew') {
-  const same = !!n.sameFmt;
+  const same = !n.diffFmt; // por defecto, un solo formato para todos los partidos
   return `${p === 'tnew' ? `<h3>Partidos de cada enfrentamiento</h3>
   <p class="muted" style="margin:0;font-size:.9rem">Cada vez que dos equipos se enfrentan se juegan estos partidos, cada uno con su valor en puntos. Gana el enfrentamiento el equipo que sume más puntos; si empatan, se juega un partido de desempate que eliges en ese momento.</p>` : ''}
-  <label class="check"><input type="checkbox" id="${p}-sameFmt" data-bind="${p}.sameFmt" ${same ? 'checked' : ''}> Mismo formato para todos los partidos</label>
-  ${same ? `<h3>Formato de todos los partidos</h3>${cfgFields(p, n)}` : ''}
   ${n.rubs.length ? `<ol class="seeds">${n.rubs.map((r, i) => `<li><b>${esc(rubLabel(r))}</b> · vale ${rubPts(r)} punto${rubPts(r) > 1 ? 's' : ''}${same ? '' : ' · ' + esc(cfgText(r.cfg))} <button class="btn sm danger" data-a="rub-rm" data-p="${p}" data-i="${i}" aria-label="Quitar ${esc(rubLabel(r))}">×</button></li>`).join('')}</ol>` : '<p class="muted" style="margin:0">Todavía no hay partidos: agrega al menos uno.</p>'}
   <div class="grid2"><label class="field"><span>Agregar un partido: tipo</span><select id="${p}-rubK" data-bind="${p}.rubK">${Object.entries(RUB_KINDS).map(([k, K]) => `<option value="${k}" ${n.rubK === k ? 'selected' : ''}>${K.label}</option>`).join('')}</select></label>
   <label class="field"><span>Vale</span><select id="${p}-rubP" data-bind="${p}.rubP" data-num>${[1, 2, 3, 4, 5].map(v => `<option value="${v}" ${Number(n.rubP) === v ? 'selected' : ''}>${v} punto${v > 1 ? 's' : ''}</option>`).join('')}</select></label></div>
-  ${same ? '' : cfgFields(p, n)}
-  <div class="row"><button class="btn" data-a="rub-add" data-p="${p}">Agregar este partido</button></div>`;
+  ${same ? '' : `<span class="muted" style="font-size:.9rem">Formato de este partido</span>${cfgFields(p, n)}`}
+  <div class="row"><button class="btn" data-a="rub-add" data-p="${p}">Agregar este partido</button></div>
+  <h3>Formato de juego</h3>
+  <label class="check"><input type="checkbox" id="${p}-diffFmt" data-bind="${p}.diffFmt" ${same ? '' : 'checked'}> Formato distinto para cada partido</label>
+  ${same ? `<p class="muted" style="margin:0;font-size:.9rem">Todos los partidos se juegan con este formato.</p>${cfgFields(p, n)}` : '<p class="muted" style="margin:0;font-size:.9rem">Cada partido usa el formato que elegiste al agregarlo (aparece en la lista de arriba).</p>'}`;
 }
 function teamsHtml(t) {
   const ids = t.players || [];
@@ -1288,7 +1289,7 @@ const FASE_UI = (t, last) => {
   const o = ui.po, key = t.id + ':' + (last.idx);
   if (o.forT !== key) {
     const c = last.cfg || t.cfg || {}, gs = last.groups || [];
-    Object.assign(o, { forT: key, teamFmt: 'keep', rubMode: 'keep', rubs: rubsFor(t, last.idx).map((r, i) => ({ ...clone(r), cfg: clone(rubCfgFor(t, last.idx, i)) })), rubK: 'hs', rubP: 1, sameFmt: false, manual: null, gmode: 'auto', gassign: {}, type: 'ko', groups: 2, rounds: 0, per: gs.length > 1 ? 2 : Math.min(4, Math.max(2, ...gs.map(g => g.length), 2)), extra: 0, fmt: c.mode === 'death' ? 'death' + c.target : 'sets', winBy2: !!c.winBy2, bestOf: c.bestOf || 3, games: c.games || 6, tiebreak: c.tiebreak !== false, superTB: !!c.superTB, noAd: !!c.noAd });
+    Object.assign(o, { forT: key, teamFmt: 'keep', rubMode: 'keep', rubs: rubsFor(t, last.idx).map((r, i) => ({ ...clone(r), cfg: clone(rubCfgFor(t, last.idx, i)) })), rubK: 'hs', rubP: 1, diffFmt: false, manual: null, gmode: 'auto', gassign: {}, type: 'ko', groups: 2, rounds: 0, per: gs.length > 1 ? 2 : Math.min(4, Math.max(2, ...gs.map(g => g.length), 2)), extra: 0, fmt: c.mode === 'death' ? 'death' + c.target : 'sets', winBy2: !!c.winBy2, bestOf: c.bestOf || 3, games: c.games || 6, tiebreak: c.tiebreak !== false, superTB: !!c.superTB, noAd: !!c.noAd });
   }
   return o;
 };
@@ -2157,7 +2158,7 @@ function act(a, d) {
       if (n.shuffle) for (let i = ps.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ps[i], ps[j]] = [ps[j], ps[i]]; }
       const id = uid();
       const t = { name: n.name.trim(), type: n.type, kind: ['mixed', 'doubles', 'teams'].includes(n.kind) ? n.kind : 'singles', players: ps, cfg: buildCfg(n, 0), createdAt: Date.now() };
-      if (team) { t.teams = Object.fromEntries(ps.map(id => [id, clone(n.teams[id])])); t.rubbers = clone(n.rubs); if (n.sameFmt) t.rubbers.forEach(r => { r.cfg = buildCfg(n, 0); }); }
+      if (team) { t.teams = Object.fromEntries(ps.map(id => [id, clone(n.teams[id])])); t.rubbers = clone(n.rubs); if (!n.diffFmt) t.rubbers.forEach(r => { r.cfg = buildCfg(n, 0); }); }
       if (n.type === 'ko') t.draw = makeDraw(ps);
       if (n.type === 'grp') {
         const G = n.groups;
@@ -2218,7 +2219,7 @@ function act(a, d) {
         if (!o.rubs.length) { toast('Agrega al menos un partido para los enfrentamientos de esta fase.'); break; }
         const short = teamsLacking(pool, o.rubs);
         if (short.length) { toast(`Faltan jugadores (o su sexo asignado) para esos partidos en: ${short.join(', ')}.`); break; }
-        ns.rubbers = clone(o.rubs); if (o.sameFmt) ns.rubbers.forEach(r => { r.cfg = buildCfg(o, 0); });
+        ns.rubbers = clone(o.rubs); if (!o.diffFmt) ns.rubbers.forEach(r => { r.cfg = buildCfg(o, 0); });
       } else if (isTeamT(t) && o.teamFmt === 'all') ns.rubCfg = buildCfg(o, 0);
       if (o.type === 'ko') {
         ns.draw = fixSameGroup(from, makeDraw(pool));
