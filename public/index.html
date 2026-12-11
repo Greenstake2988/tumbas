@@ -2079,6 +2079,8 @@ function act(a, d) {
     case 't-gf': ui.tnew.gf = d.v; break;
     case 't-kind': {
       const n = ui.tnew; n.kind = d.v; n.sel = []; n.pm = n.pw = ''; n.err = ''; n.teams = {}; n.tmName = ''; n.tmSel = [];
+      // formato del club para equipos: 1 set a 4 juegos, punto de oro y tie-break
+      if (d.v === 'teams' && !n.rubs.length) Object.assign(n, { fmt: 'sets', bestOf: 1, games: 4, tiebreak: true, superTB: false, noAd: true, diffFmt: false });
       if (d.v === 'teams' && !n.rubs.length) n.rubs = [['hs', 1], ['hs', 2], ['ms', 1], ['xd', 2]].map(([k, pts]) => ({ k, cfg: buildCfg(n, 0), pts })); // formato del club
       break;
     }
