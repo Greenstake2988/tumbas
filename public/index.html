@@ -396,7 +396,7 @@ const ui = {
   tab: 'partido', liveId: null, tId: null, armed: null, readonly: false, result: null,
   setup: { doubles: false, mixed: false, a1: '', a2: '', b1: '', b2: '', fmt: 'sets', winBy2: false, bestOf: 3, games: 6, tiebreak: true, superTB: false, noAd: false, firstServer: 0 },
   po: { gmode: 'auto', gassign: {}, type: 'ko', groups: 2, rounds: 0, forT: '', per: 2, extra: 0, fmt: 'sets', winBy2: false, bestOf: 3, games: 6, tiebreak: true, superTB: false, noAd: false },
-  tnew: { gmode: 'auto', gassign: {}, gf: '', groups: 2, name: '', type: 'ko', kind: 'singles', pm: '', pw: '', sel: [], teams: {}, tmName: '', tmSel: [], rubs: [], rubK: 'hs', fmt: 'sets', winBy2: false, bestOf: 3, games: 6, tiebreak: true, superTB: true, noAd: false, shuffle: false, err: '' },
+  tnew: { gmode: 'auto', gassign: {}, gf: '', groups: 2, name: '', type: 'ko', kind: 'singles', pm: '', pw: '', sel: [], teams: {}, tmName: '', tmSel: [], rubs: [], rubK: 'hs', rubP: 1, fmt: 'sets', winBy2: false, bestOf: 3, games: 6, tiebreak: true, superTB: true, noAd: false, shuffle: false, err: '' },
   add: { id: '', g: 0 }, sch: null, tie: null, noticeText: '', shift: { min: 30, day: todayISO(), notice: true, msg: '' }, newPlayer: '', newGender: '', resetText: '', rankG: 'h', rankT: 'pts', topN: 10,
 };
 
@@ -580,25 +580,34 @@ function teamById(id) {
 const entPlayers = e => { const tm = teamById(e); return tm ? tm.players.slice() : teamIds(e); };
 const tieKey = (st, round, slot) => `${st}|${round}|${slot}`;
 const rubsOf = (tId, st, round, slot) => tMatchesRaw(tId).filter(([, m]) => m.rub != null && (m.st || 0) === st && m.round === round && String(m.slot) === String(slot));
-// Resultado de un enfrentamiento: gana quien asegura la mayoría de partidos; si todos se jugaron y quedan parejos,
-// desempatan sets y luego juegos; si aún así quedan iguales, decide la persona (t.tieWin).
+// Valor de cada partido del enfrentamiento (1 si no se definió).
+const rubPts = r => Math.max(1, Number(r && r.pts) || 1);
+// Resultado de un enfrentamiento: cada partido ganado suma sus puntos; gana quien asegura más de la mitad del total.
+// Si se jugaron todos y empatan en puntos, decide el partido de desempate (m.rub === número de partidos, definido en
+// t.tieExtra[clave]) o, si la persona lo prefiere, la elección a mano (t.tieWin).
 function tieState(t, rubs) {
-  const R = (t.rubbers || []).length, need = Math.floor(R / 2) + 1;
-  const w = [0, 0], sets = [0, 0], games = [0, 0];
-  let done = 0, ended = 0;
+  const defs = t.rubbers || [], R = defs.length, total = defs.reduce((a, r) => a + rubPts(r), 0);
+  const need = Math.floor(total / 2) + 1, w = [0, 0];
+  let done = 0, ended = 0, extra = null;
   rubs.forEach(([, m]) => {
+    if (m.rub >= R) { extra = m; return; }
     if (m.status !== 'done' || m.winner == null) return;
-    done++; w[m.winner]++; ended = Math.max(ended, m.endedAt || 0);
-    compute(m).sets.forEach(x => { if (x.g[0] !== x.g[1]) sets[x.g[0] > x.g[1] ? 0 : 1]++; if (!x.stb) { games[0] += x.g[0]; games[1] += x.g[1]; } });
+    done++; w[m.winner] += rubPts(defs[m.rub]); ended = Math.max(ended, m.endedAt || 0);
   });
   let winner = null, tied = false;
   if (w[0] >= need) winner = 0; else if (w[1] >= need) winner = 1;
   else if (R && done >= R) {
-    const c = (w[0] - w[1]) || (sets[0] - sets[1]) || (games[0] - games[1]);
-    if (c) winner = c > 0 ? 0 : 1; else { tied = true; const k = rubs[0] && tieKey(rubs[0][1].st || 0, rubs[0][1].round, rubs[0][1].slot); const o = t.tieWin && t.tieWin[k]; if (o === 0 || o === 1) winner = o; }
+    if (w[0] !== w[1]) winner = w[0] > w[1] ? 0 : 1;
+    else {
+      tied = true;
+      if (extra && extra.status === 'done' && extra.winner != null) { winner = extra.winner; ended = Math.max(ended, extra.endedAt || 0); }
+      else { const k = rubs[0] && tieKey(rubs[0][1].st || 0, rubs[0][1].round, rubs[0][1].slot); const o = t.tieWin && t.tieWin[k]; if (o === 0 || o === 1) winner = o; }
+    }
   }
-  return { w, sets, games, done, R, need, winner, tied, ended };
+  return { w, done, R, total, need, winner, tied, extra, ended };
 }
+// Partido de desempate de un enfrentamiento: { k, cfg } guardado en t.tieExtra["st|round|slot"].
+const tieExtraDef = (t, m) => t && t.tieExtra && t.tieExtra[tieKey(m.st || 0, m.round, m.slot)];
 function tieMatches(t) {
   const groups = {};
   tMatchesRaw(t.id).forEach(([id, m]) => { if (m.rub == null || !m.ta || !m.tb) return; const k = tieKey(m.st || 0, m.round, m.slot); (groups[k] = groups[k] || []).push([id, m]); });
@@ -631,7 +640,8 @@ const stPrefix = S => S.idx > 0 ? `Fase ${S.idx + 1} · ` : '';
 
 function stageText(t, m) {
   const base = stageText0(t, m);
-  return m && m.rub != null && t && t.rubbers ? base + ' · ' + rubLabel(t.rubbers[m.rub]) : base;
+  if (!(m && m.rub != null && t && t.rubbers)) return base;
+  return base + ' · ' + (m.rub >= t.rubbers.length ? 'Desempate: ' + rubLabel(tieExtraDef(t, m)) : rubLabel(t.rubbers[m.rub]));
 }
 function stageText0(t, m) {
   if (!t) return '';
@@ -1013,7 +1023,7 @@ function viewTorneos() {
 const partLabel = (kind, n) => kind === 'teams' ? `Por equipos · ${n} equipos` : kind === 'mixed' ? `Mixto · ${n} parejas` : kind === 'doubles' ? `Dobles · ${n} parejas` : `${n} jugadores`;
 
 // --- Torneo por equipos: armado de equipos, partidos de cada enfrentamiento y pantalla del enfrentamiento ---
-const rubsText = t => (t.rubbers || []).map(rubLabel).join(' + ');
+const rubsText = t => (t.rubbers || []).map(r => rubLabel(r) + (rubPts(r) > 1 ? ` (${rubPts(r)} pts)` : '')).join(' + ');
 const gTag = p => p.gender === 'h' ? ' · H' : p.gender === 'm' ? ' · M' : '';
 function teamBuilder(n) {
   const used = new Set(n.sel.flatMap(id => (n.teams[id] || { players: [] }).players));
@@ -1026,9 +1036,10 @@ function teamBuilder(n) {
 }
 function rubBuilder(n) {
   return `<h3>Partidos de cada enfrentamiento</h3>
-  <p class="muted" style="margin:0;font-size:.9rem">Cada vez que dos equipos se enfrentan se juegan estos partidos, cada uno con su formato. Gana el enfrentamiento el equipo que gane más partidos (si empatan: sets y luego juegos). Con un número impar de partidos no hay empates.</p>
-  ${n.rubs.length ? `<ol class="seeds">${n.rubs.map((r, i) => `<li><b>${esc(rubLabel(r))}</b> · ${esc(cfgText(r.cfg))} <button class="btn sm danger" data-a="rub-rm" data-i="${i}" aria-label="Quitar ${esc(rubLabel(r))}">×</button></li>`).join('')}</ol>` : '<p class="muted" style="margin:0">Todavía no hay partidos: agrega al menos uno.</p>'}
-  <label class="field"><span>Agregar un partido: tipo</span><select id="tnew-rubK" data-bind="tnew.rubK">${Object.entries(RUB_KINDS).map(([k, K]) => `<option value="${k}" ${n.rubK === k ? 'selected' : ''}>${K.label}</option>`).join('')}</select></label>
+  <p class="muted" style="margin:0;font-size:.9rem">Cada vez que dos equipos se enfrentan se juegan estos partidos, cada uno con su formato y su valor en puntos. Gana el enfrentamiento el equipo que sume más puntos; si empatan, se juega un partido de desempate que eliges en ese momento.</p>
+  ${n.rubs.length ? `<ol class="seeds">${n.rubs.map((r, i) => `<li><b>${esc(rubLabel(r))}</b> · vale ${rubPts(r)} punto${rubPts(r) > 1 ? 's' : ''} · ${esc(cfgText(r.cfg))} <button class="btn sm danger" data-a="rub-rm" data-i="${i}" aria-label="Quitar ${esc(rubLabel(r))}">×</button></li>`).join('')}</ol>` : '<p class="muted" style="margin:0">Todavía no hay partidos: agrega al menos uno.</p>'}
+  <div class="grid2"><label class="field"><span>Agregar un partido: tipo</span><select id="tnew-rubK" data-bind="tnew.rubK">${Object.entries(RUB_KINDS).map(([k, K]) => `<option value="${k}" ${n.rubK === k ? 'selected' : ''}>${K.label}</option>`).join('')}</select></label>
+  <label class="field"><span>Vale</span><select id="tnew-rubP" data-bind="tnew.rubP" data-num>${[1, 2, 3, 4, 5].map(v => `<option value="${v}" ${Number(n.rubP) === v ? 'selected' : ''}>${v} punto${v > 1 ? 's' : ''}</option>`).join('')}</select></label></div>
   ${cfgFields('tnew', n)}
   <div class="row"><button class="btn" data-a="rub-add">Agregar este partido</button></div>`;
 }
@@ -1043,17 +1054,18 @@ function tieHtml(t) {
   const rubs = rubsOf(t.id, x.st, x.round, x.slot), s = tieState(t, rubs);
   const A = teamById(ta) || { players: [] }, B = teamById(tb) || { players: [] };
   const where = stageText0(t, { st: x.st, round: x.round, ta, sides: [[ta]] });
-  const status = s.winner != null ? `Gana ${esc(entName(s.winner === 0 ? ta : tb))}` : s.tied ? 'Empate en partidos, sets y juegos: elige quién gana' : rubs.length ? 'En juego' : 'Sin empezar';
+  const status = s.winner != null ? `Gana ${esc(entName(s.winner === 0 ? ta : tb))}${s.tied ? ' en el desempate' : ''}` : s.tied ? 'Empate en puntos: falta el desempate' : rubs.length ? 'En juego' : 'Sin empezar';
   const sv = schGet(t.id, x.st, x.round, x.slot);
   const head = `<section class="panel"><div class="muted">${esc(t.name)} · ${esc(where)}</div>
     <h2 style="margin:4px 0">${esc(entName(ta))} <span class="num">${s.w[0]}-${s.w[1]}</span> ${esc(entName(tb))}</h2>
-    <div class="muted">${status} · gana quien llegue a ${s.need} de ${s.R} partido${s.R === 1 ? '' : 's'}${sv && whenText(sv) ? ' · ' + whenHtml(sv) : ''}</div>
-    ${s.tied && !ui.readonly ? `<div class="row"><button class="btn sm ${s.winner === 0 ? 'primary' : ''}" data-a="tie-win" data-v="0">Gana ${esc(entName(ta))}</button><button class="btn sm ${s.winner === 1 ? 'primary' : ''}" data-a="tie-win" data-v="1">Gana ${esc(entName(tb))}</button></div>` : ''}
+    <div class="muted">${status} · se reparten ${s.total} punto${s.total === 1 ? '' : 's'}, gana quien llegue a ${s.need}${sv && whenText(sv) ? ' · ' + whenHtml(sv) : ''}</div>
     ${s.winner == null && !ui.readonly ? `<div class="row"><button class="btn sm" data-a="sch-open" data-st="${x.st}" data-r="${x.round}" data-s="${esc(x.slot)}">${sv ? 'Cambiar horario' : 'Horario'}</button></div>` : ''}
     ${x.err ? `<div class="err">${esc(x.err)}</div>` : ''}</section>`;
-  const rows = (t.rubbers || []).map((r, i) => {
+  const ph = g => g === 'h' ? 'Elige hombre' : g === 'm' ? 'Elige mujer' : 'Elige jugador';
+  // Un partido del enfrentamiento: jugado (marcador) o por jugar (elegir quién juega de cada equipo).
+  const rubRow = (r, i, title, extraHtml) => {
     const hit = rubs.find(([, m]) => m.rub === i);
-    const h = `<div class="row between"><b>${i + 1}. ${esc(rubLabel(r))}${s.winner != null && !hit ? ' <span class="tag">Opcional: ya hay ganador</span>' : ''}</b><span class="muted" style="font-size:.88rem">${esc(cfgText(r.cfg))}</span></div>`;
+    const h = `<div class="row between"><b>${title}${s.winner != null && !hit && i < s.R ? ' <span class="tag">Opcional: ya hay ganador</span>' : ''}</b><span class="muted" style="font-size:.88rem">${esc(cfgText(r.cfg))}</span></div>`;
     if (hit) {
       const [id, m] = hit, done = m.status === 'done', rr = compute(m);
       const line = k => `<div class="mrow ${done && m.winner === k ? 'w' : ''}"><span class="nm">${esc(sideName(m.sides[k]))}</span><span class="sc">${rr.sets.map(z => `<span>${z.g[k]}</span>`).join('')}</span></div>`;
@@ -1061,13 +1073,27 @@ function tieHtml(t) {
     }
     if (ui.readonly) return `<section class="panel">${h}<p class="muted" style="margin:0">Todavía no se juega.</p></section>`;
     const gs = rubSlotsG(r), sel = x.sel[i] || {};
-    const ph = g => g === 'h' ? 'Elige hombre' : g === 'm' ? 'Elige mujer' : 'Elige jugador';
     const pick = (side, team, nm) => gs.map((g, k) => `<select data-bind="tie.sel.${i}.${side}${k}" aria-label="${esc(nm)}: ${ph(g).toLowerCase()}" ${k ? 'style="margin-top:6px"' : ''}><option value="">${ph(g)}</option>${team.players.filter(pid => !g || (data.players[pid] && data.players[pid].gender === g)).map(pid => `<option value="${esc(pid)}" ${sel[side + k] === pid ? 'selected' : ''}>${esc(pname(pid))}</option>`).join('')}</select>`).join('');
-    return `<section class="panel">${h}<div class="grid2"><div class="field"><span>${esc(entName(ta))}</span>${pick('a', A, entName(ta))}</div><div class="field"><span>${esc(entName(tb))}</span>${pick('b', B, entName(tb))}</div></div>
+    return `<section class="panel">${h}${extraHtml || ''}<div class="grid2"><div class="field"><span>${esc(entName(ta))}</span>${pick('a', A, entName(ta))}</div><div class="field"><span>${esc(entName(tb))}</span>${pick('b', B, entName(tb))}</div></div>
       <div class="row"><button class="btn sm primary" data-a="rub-play" data-i="${i}">Jugar en vivo</button><button class="btn sm" data-a="rub-result" data-i="${i}">Cargar resultado</button></div></section>`;
-  }).join('');
-  return back + head + rows;
+  };
+  const rows = (t.rubbers || []).map((r, i) => rubRow(r, i, `${i + 1}. ${esc(rubLabel(r))} · ${rubPts(r)} pt${rubPts(r) > 1 ? 's' : ''}`)).join('');
+  // Desempate: aparece cuando se jugaron todos los partidos y quedaron iguales en puntos.
+  let tb3 = '';
+  if (s.tied) {
+    const def = s.extra ? tieExtraDef(t, s.extra) || { k: 's', cfg: s.extra.cfg } : { k: x.xk, cfg: tieFmt(x.xf) };
+    const chooser = s.extra || ui.readonly ? '' : `<div class="grid2"><label class="field"><span>Tipo de partido</span><select data-bind="tie.xk">${Object.entries(RUB_KINDS).map(([k, K]) => `<option value="${k}" ${x.xk === k ? 'selected' : ''}>${K.label}</option>`).join('')}</select></label>
+      <label class="field"><span>Formato</span><select data-bind="tie.xf">${TIE_FMTS.map(([v, l]) => `<option value="${v}" ${x.xf === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
+    const manual = ui.readonly || (s.extra && s.extra.status === 'done') ? '' : `<p class="muted" style="margin:0;font-size:.88rem">¿No se puede jugar? Elige al ganador a mano:</p><div class="row"><button class="btn sm ${s.winner === 0 ? 'primary' : ''}" data-a="tie-win" data-v="0">Gana ${esc(entName(ta))}</button><button class="btn sm ${s.winner === 1 ? 'primary' : ''}" data-a="tie-win" data-v="1">Gana ${esc(entName(tb))}</button></div>`;
+    tb3 = rubRow(def, s.R, `Desempate · ${esc(rubLabel(def))}`, chooser) + (manual ? `<section class="panel">${manual}</section>` : '');
+  }
+  return back + head + rows + tb3;
 }
+// Formatos rápidos para el partido de desempate.
+const TIE_FMTS = [['death10', 'Muerte súbita a 10'], ['death7', 'Muerte súbita a 7'], ['set1', 'A 1 set (tie-break)'], ['set3', 'Mejor de 3 sets']];
+const tieFmt = v => v === 'set1' ? buildCfg({ fmt: 'sets', bestOf: 1, games: 6, tiebreak: true, superTB: false, noAd: false }, 0)
+  : v === 'set3' ? buildCfg({ fmt: 'sets', bestOf: 3, games: 6, tiebreak: true, superTB: true, noAd: false }, 0)
+  : buildCfg({ fmt: v === 'death7' ? 'death7' : 'death10', winBy2: true }, 0);
 
 // Mismos botones de "Participantes" para Nuevo partido y Nuevo torneo.
 function kindField(action, cur, teams) {
@@ -1297,7 +1323,7 @@ const CHAMP_BANNER = ch => `<div class="champion">${CHAMP_SVG}<div><div class="l
 function groupBlock(t, S, ents, title) {
   const d = rrDataFor(t, ents, S), cfg = S.cfg || t.cfg, dth = isTeamT(t) || (cfg && cfg.mode === 'death');
   const next = tStages(t)[S.idx + 1];
-  return `<section class="panel"><h3>${esc(title)}</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>${isTeamT(t) ? 'Equipo' : t.kind === 'mixed' || t.kind === 'doubles' ? 'Pareja' : 'Jugador'}</th><th class="r">PJ</th><th class="r">G</th><th class="r">P</th>${dth ? `<th class="r">${isTeamT(t) ? 'Partidos' : 'Puntos'}</th>` : '<th class="r">Sets</th><th class="r">Juegos</th>'}</tr></thead><tbody>
+  return `<section class="panel"><h3>${esc(title)}</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>${isTeamT(t) ? 'Equipo' : t.kind === 'mixed' || t.kind === 'doubles' ? 'Pareja' : 'Jugador'}</th><th class="r">PJ</th><th class="r">G</th><th class="r">P</th>${dth ? `<th class="r">Puntos</th>` : '<th class="r">Sets</th><th class="r">Juegos</th>'}</tr></thead><tbody>
       ${d.table.map((x, i) => `<tr><td class="num">${i + 1}</td><td><b>${esc(entName(x.p))}</b>${next && next.ents.includes(x.p) ? ' <span class="tag live">Clasificado</span>' : ''}</td><td class="r num">${x.pj}</td><td class="r num">${x.g}</td><td class="r num">${x.pe}</td>${dth ? `<td class="r num">${x.jf}-${x.jc}</td>` : `<td class="r num">${x.sf}-${x.sc}</td><td class="r num">${x.jf}-${x.jc}</td>`}</tr>`).join('')}
       </tbody></table></div>
       <div class="grid2">${d.pairs.map(p => {
@@ -1469,7 +1495,7 @@ async function buildTournamentPdf(t) {
         const d = rrDataFor(t, g, S);
         ensure(k(14) + d.table.length * k(5));
         txt(S.groups.length > 1 ? 'Grupo ' + GL[gi] : 'Clasificacion', M, y + k(3.6), { bold: true, size: 10 }); y += k(5);
-        const R2 = pw - M, cols = [[M, '#', 'left'], [M + k(7), isTeamT(t) ? 'Equipo' : t.kind === 'singles' || !t.kind ? 'Jugador' : 'Pareja', 'left'], [R2 - k(62), 'PJ', 'right'], [R2 - k(50), 'G', 'right'], [R2 - k(38), 'P', 'right'], ...(dth ? [[R2, isTeamT(t) ? 'Partidos' : 'Puntos', 'right']] : [[R2 - k(18), 'Sets', 'right'], [R2, 'Juegos', 'right']])];
+        const R2 = pw - M, cols = [[M, '#', 'left'], [M + k(7), isTeamT(t) ? 'Equipo' : t.kind === 'singles' || !t.kind ? 'Jugador' : 'Pareja', 'left'], [R2 - k(62), 'PJ', 'right'], [R2 - k(50), 'G', 'right'], [R2 - k(38), 'P', 'right'], ...(dth ? [[R2, 'Puntos', 'right']] : [[R2 - k(18), 'Sets', 'right'], [R2, 'Juegos', 'right']])];
         cols.forEach(([x, l, al]) => txt(l, x, y + k(3), { bold: true, size: 8, color: GRAY, align: al }));
         y += k(4.3); doc.setDrawColor(...LINE); doc.line(M, y - 0.4, pw - M, y - 0.4);
         d.table.forEach((x, i) => {
@@ -1599,7 +1625,7 @@ async function buildTournamentImage(t) {
         const hTab = 56 + 40 + d.table.length * rowH + 16;
         box(P, y, W, hTab + 52 + mh + 18, {});
         T(label.toUpperCase(), P + 28, y + 44, { size: 38, weight: 700, font: HF, color: C.green });
-        const cols = dth ? [[W + P - 28, isTeamT(t) ? 'PARTIDOS' : 'PUNTOS']] : [[W + P - 28, 'JUEGOS']], xs = { pj: P + W - 330, g: P + W - 250, p: P + W - 170 };
+        const cols = dth ? [[W + P - 28, 'PUNTOS']] : [[W + P - 28, 'JUEGOS']], xs = { pj: P + W - 330, g: P + W - 250, p: P + W - 170 };
         T('PJ', xs.pj, y + 84, { size: 20, weight: 600, color: C.muted, align: 'right' }); T('G', xs.g, y + 84, { size: 20, weight: 600, color: C.muted, align: 'right' }); T('P', xs.p, y + 84, { size: 20, weight: 600, color: C.muted, align: 'right' }); T(cols[0][1], cols[0][0], y + 84, { size: 20, weight: 600, color: C.muted, align: 'right' });
         let ry = y + 96;
         d.table.forEach((x, i) => {
@@ -2015,7 +2041,7 @@ function act(a, d) {
     case 't-gf': ui.tnew.gf = d.v; break;
     case 't-kind': {
       const n = ui.tnew; n.kind = d.v; n.sel = []; n.pm = n.pw = ''; n.err = ''; n.teams = {}; n.tmName = ''; n.tmSel = [];
-      if (d.v === 'teams' && !n.rubs.length) n.rubs = ['hs', 'ms', 'xd'].map(k => ({ k, cfg: buildCfg(n, 0) }));
+      if (d.v === 'teams' && !n.rubs.length) n.rubs = ['hs', 'ms', 'xd'].map(k => ({ k, cfg: buildCfg(n, 0), pts: 1 }));
       break;
     }
     case 'tm-toggle': { const s = ui.tnew.tmSel, i = s.indexOf(d.id); i >= 0 ? s.splice(i, 1) : s.push(d.id); break; }
@@ -2028,20 +2054,21 @@ function act(a, d) {
       n.teams = { ...n.teams, [id]: { name, players: n.tmSel.slice() } }; n.sel.push(id); n.tmName = ''; n.tmSel = []; n.err = '';
       break;
     }
-    case 'rub-add': ui.tnew.rubs.push({ k: ui.tnew.rubK, cfg: buildCfg(ui.tnew, 0) }); break;
+    case 'rub-add': ui.tnew.rubs.push({ k: ui.tnew.rubK, cfg: buildCfg(ui.tnew, 0), pts: Math.max(1, Number(ui.tnew.rubP) || 1) }); break;
     case 'rub-rm': ui.tnew.rubs.splice(Number(d.i), 1); break;
     case 'tie-open': {
       const tId = d.t || ui.tId, T = data.tournaments[tId]; if (!T) break;
       const st = Number(d.st || 0), round = Number(d.r), slot = round === -1 ? d.s : Number(d.s);
       ui.tId = tId; ui.tab = 'torneos'; ui.liveId = null; ui.armed = null;
-      ui.tie = { tId, st, round, slot, err: '', sel: (T.rubbers || []).map(() => ({ a0: '', a1: '', b0: '', b1: '' })) };
+      ui.tie = { tId, st, round, slot, err: '', xk: 's', xf: 'death10', sel: [...(T.rubbers || []), null].map(() => ({ a0: '', a1: '', b0: '', b1: '' })) };
       window.scrollTo(0, 0); break;
     }
     case 'tie-close': ui.tie = null; window.scrollTo(0, 0); break;
     case 'rub-play': case 'rub-result': {
       if (ui.readonly) return;
       const x = ui.tie, T = x && data.tournaments[x.tId]; if (!T) break;
-      const i = Number(d.i), r = (T.rubbers || [])[i]; if (!r) break;
+      const i = Number(d.i), R = (T.rubbers || []).length, isX = i === R, r = isX ? { k: x.xk, cfg: tieFmt(x.xf) } : (T.rubbers || [])[i]; if (!r) break;
+      if (isX && !tieState(T, rubsOf(x.tId, x.st, x.round, x.slot)).tied) break;
       if (rubsOf(x.tId, x.st, x.round, x.slot).some(([, m]) => m.rub === i)) break;
       const [ta, tb] = entrantsFor(x.tId, x.st, x.round, x.slot); if (ta == null || tb == null) break;
       const sel = x.sel[i], nP = rubSlotsG(r).length;
@@ -2049,6 +2076,7 @@ function act(a, d) {
       if ([...A, ...B].some(v => !v)) { x.err = `Elige a los jugadores de ${rubLabel(r)} (partido ${i + 1}).`; break; }
       if (new Set(A).size !== nP || new Set(B).size !== nP) { x.err = 'Elige dos jugadores distintos en cada pareja.'; break; }
       x.err = '';
+      if (isX) { const n = clone(T); n.tieExtra = { ...(n.tieExtra || {}), [tieKey(x.st, x.round, x.slot)]: { k: r.k, cfg: clone(r.cfg) } }; store.put('tournaments', x.tId, n); }
       const extra = { rub: i, ta, tb, cfg: clone(r.cfg), mixed: (RUB_KINDS[r.k] || {}).g === 'x' };
       if (a === 'rub-play') { ui.liveId = newTournamentMatch(x.tId, x.st, x.round, x.slot, A.join('+'), B.join('+'), extra); ui.tab = 'partido'; window.scrollTo(0, 0); wake(); break; }
       ui.result = { tId: x.tId, st: x.st, round: x.round, slot: x.slot, a: A.join('+'), b: B.join('+'), cfg: clone(r.cfg), extra, text: '', winner: '', retired: false, err: '' };
