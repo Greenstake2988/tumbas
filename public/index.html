@@ -2079,7 +2079,7 @@ function act(a, d) {
     case 't-gf': ui.tnew.gf = d.v; break;
     case 't-kind': {
       const n = ui.tnew; n.kind = d.v; n.sel = []; n.pm = n.pw = ''; n.err = ''; n.teams = {}; n.tmName = ''; n.tmSel = [];
-      if (d.v === 'teams' && !n.rubs.length) n.rubs = ['hs', 'ms', 'xd'].map(k => ({ k, cfg: buildCfg(n, 0), pts: 1 }));
+      if (d.v === 'teams' && !n.rubs.length) n.rubs = [['hs', 1], ['hs', 2], ['ms', 1], ['xd', 2]].map(([k, pts]) => ({ k, cfg: buildCfg(n, 0), pts })); // formato del club
       break;
     }
     case 'tm-toggle': { const s = ui.tnew.tmSel, i = s.indexOf(d.id); i >= 0 ? s.splice(i, 1) : s.push(d.id); break; }
