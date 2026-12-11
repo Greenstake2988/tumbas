@@ -37,6 +37,8 @@ No hay suite de tests. Se prueba levantando el servidor con `DATA_DIR=/tmp/x POR
 ## Modelo de datos (colecciones: players, matches, tournaments, settings)
 Elo individual y de dobles van por separado (K=32, promedio del equipo). Puntos de torneo por ronda alcanzada (`DEFAULT_PTS`; el admin puede cambiarlos). Partidos de torneo guardan `tId, st, round, slot`. Horarios en `t.sched["st|round|slot"] = {d,h,c,o}`; aviso en `t.notice`.
 
+Torneos por equipos (`t.kind = 'teams'`): `t.teams[id] = {name, players}`, `t.players` son ids de equipo y `t.rubbers = [{k, cfg}]` son los partidos de cada enfrentamiento (`k` en `RUB_KINDS`). Cada partido real guarda además `rub, ta, tb`. `tMatches()` devuelve para estos torneos un partido **virtual** por enfrentamiento (`tieMatches`, id `tie:…`), así tablas, cuadros, fases y horarios funcionan igual; para borrar o leer partidos reales usa `tMatchesRaw()`. Empates totales los decide la persona (`t.tieWin`).
+
 ## Preferencias del dueño
 - Respuestas y textos de la app en español; pensado para usar con el celular.
 - "Atrasar/Adelantar" horarios mantiene confirmación de dos toques. **No** agregar la función "no antes de" (se probó y se descartó).
