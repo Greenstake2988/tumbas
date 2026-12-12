@@ -1174,8 +1174,9 @@ function tieHtml(t) {
       const line = k => `<div class="mrow ${done && m.winner === k ? 'w' : ''}"><span class="nm">${esc(sideName(m.sides[k]))}</span><span class="sc">${rr.sets.map(z => `<span>${z.g[k]}</span>`).join('')}</span></div>`;
       return `<section class="panel">${h}<div class="mcard ${done ? '' : 'is-live'}">${line(0)}${line(1)}<div class="mact">${done ? '' : '<span class="tag live">En vivo</span>'}<button class="btn sm ${done ? '' : 'primary'}" data-a="open-live" data-id="${esc(id)}">${done ? 'Ver partido' : ui.readonly ? 'Ver marcador' : 'Seguir marcando'}</button></div></div></section>`;
     }
-    if (ui.readonly) return `<section class="panel">${h}<p class="muted" style="margin:0">Todavía no se juega.</p></section>`;
     const gs = rubSlotsG(r), sel = x.sel[i] || {};
+    if (ui.readonly) { const lu = lineupGet(t, x.st, x.round, x.slot)[i], nm = side => gs.map((_, k) => lu && lu[side + k]).filter(Boolean).map(pname).join(' / ') || 'por definir';
+      return `<section class="panel">${h}${lu ? `<p style="margin:0">${esc(nm('a'))} <span class="muted">vs</span> ${esc(nm('b'))}</p>` : ''}<p class="muted" style="margin:0">Todavía no se juega.</p></section>`; }
     const pick = (side, team, nm) => gs.map((g, k) => `<select data-bind="tie.sel.${i}.${side}${k}" aria-label="${esc(nm)}: ${ph(g).toLowerCase()}" ${k ? 'style="margin-top:6px"' : ''}><option value="">${ph(g)}</option>${team.players.filter(pid => !g || (data.players[pid] && data.players[pid].gender === g)).map(pid => `<option value="${esc(pid)}" ${sel[side + k] === pid ? 'selected' : ''}>${esc(pname(pid))}</option>`).join('')}</select>`).join('');
     return `<section class="panel">${h}${extraHtml || ''}<div class="grid2"><div class="field"><span>${esc(entName(ta))}</span>${pick('a', A, entName(ta))}</div><div class="field"><span>${esc(entName(tb))}</span>${pick('b', B, entName(tb))}</div></div>
       <div class="row"><button class="btn sm primary" data-a="rub-play" data-i="${i}">Jugar en vivo</button><button class="btn sm" data-a="rub-result" data-i="${i}">Cargar resultado</button></div></section>`;
@@ -1190,7 +1191,10 @@ function tieHtml(t) {
     const manual = ui.readonly || (s.extra && s.extra.status === 'done') ? '' : `<p class="muted" style="margin:0;font-size:.88rem">¿No se puede jugar? Elige al ganador a mano:</p><div class="row"><button class="btn sm ${s.winner === 0 ? 'primary' : ''}" data-a="tie-win" data-v="0">Gana ${esc(entName(ta))}</button><button class="btn sm ${s.winner === 1 ? 'primary' : ''}" data-a="tie-win" data-v="1">Gana ${esc(entName(tb))}</button></div>`;
     tb3 = rubRow(def, s.R, `Desempate · ${esc(rubLabel(def))}`, chooser) + (manual ? `<section class="panel">${manual}</section>` : '');
   }
-  return back + head + rows + tb3;
+  const pend = rubsFor(t, x.st).some((_, i) => !rubs.some(([, m]) => m.rub === i));
+  const saveBar = `<section class="panel"><div class="row">${!ui.readonly && pend ? '<button class="btn primary" data-a="tie-save">Guardar cruces</button>' : ''}<button class="btn" data-a="tie-share">Compartir cruces</button></div>
+    ${!ui.readonly && pend ? '<p class="muted" style="margin:0;font-size:.88rem">Guarda quién juega cada partido sin poner resultado, para avisar o imprimir la programación.</p>' : ''}</section>`;
+  return back + head + rows + tb3 + saveBar;
 }
 // Formatos rápidos para el partido de desempate.
 const TIE_FMTS = [['death10', 'Muerte súbita a 10'], ['death7', 'Muerte súbita a 7'], ['set1', 'A 1 set (tie-break)'], ['set3', 'Mejor de 3 sets']];
@@ -1239,6 +1243,28 @@ function allSlots(t) {
     } else S.groups.forEach((g, gi) => rrDataFor(t, g, S).pairs.forEach(p => out.push({ st: S.idx, round: -1, slot: p.slot, a: p.a, b: p.b, hit: p.hit, label: stPrefix(S) + (S.groups.length > 1 ? 'Grupo ' + GL[gi] : 'Liguilla') })));
   });
   return out;
+}
+// Cruces guardados de un enfrentamiento por equipos (quién juega cada partido antes de jugarlo): t.lineups["st|round|slot"][i] = {a0,a1,b0,b1}.
+const lineupGet = (t, st, round, slot) => (t && t.lineups && t.lineups[tieKey(st, round, slot)]) || {};
+// Texto de un enfrentamiento con sus cruces (para compartir por WhatsApp, PDF, etc.). x = {st, round, slot, a, b, label}.
+function tieLines(t, x) {
+  const lu = lineupGet(t, x.st, x.round, x.slot), rubs = rubsOf(t.id, x.st, x.round, x.slot), v = schGet(t.id, x.st, x.round, x.slot);
+  const head = `${entName(x.a)} vs ${entName(x.b)}${x.label ? ' · ' + x.label : ''}${v && whenText(v) ? ' · ' + whenText(v) : ''}`;
+  const names = (sel, side, n) => { const ids = Array.from({ length: n }, (_, k) => sel && sel[side + k]).filter(Boolean); return ids.length ? ids.map(id => shortOne(pname(id))).join(' / ') : 'por definir'; };
+  const lines = rubsFor(t, x.st).map((r, i) => {
+    const lbl = `${i + 1}. ${rubLabel(r)} (${rubPts(r)} pt${rubPts(r) > 1 ? 's' : ''})`, hit = rubs.find(([, m]) => m.rub === i);
+    if (hit) { const m = hit[1]; return `${lbl}: ${sideName(m.sides[0])} vs ${sideName(m.sides[1])}${m.status === 'done' ? ' · ' + scoreText(m) : ' · en juego'}`; }
+    const n = rubSlotsG(r).length;
+    return `${lbl}: ${names(lu[i], 'a', n)} vs ${names(lu[i], 'b', n)}`;
+  });
+  return { head, lines };
+}
+// Enfrentamientos por jugar (con los dos equipos definidos) de un torneo por equipos.
+const pendingTies = t => allSlots(t).filter(x => x.a != null && x.b != null && !(tieState(t, rubsOf(t.id, x.st, x.round, x.slot), x.st).winner != null));
+async function shareText(text, title) {
+  try { if (navigator.share) { await navigator.share({ title, text }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text); toast('Copiado. Pégalo en WhatsApp o donde quieras.'); }
+  catch (e) { toast('No se pudo copiar el texto.'); }
 }
 const scheduled = t => allSlots(t).map(x => ({ ...x, v: t.sched && t.sched[schKey(x.st, x.round, x.slot)] })).filter(x => x.v && (x.v.d || x.v.h || x.v.c)).sort((x, y) => ((x.v.d || '9999') + (x.v.h || '99:99')).localeCompare((y.v.d || '9999') + (y.v.h || '99:99')));
 
@@ -1630,6 +1656,16 @@ async function buildTournamentPdf(t) {
         y += k(4.6);
       });
     }
+    const ties = isTeamT(t) ? pendingTies(t).filter(x => Object.keys(lineupGet(t, x.st, x.round, x.slot)).length || rubsOf(t.id, x.st, x.round, x.slot).length) : [];
+    if (ties.length) {
+      heading('Cruces por jugar');
+      ties.forEach(x => {
+        const { head, lines } = tieLines(t, x);
+        ensure(k(5 + 4.2 * lines.length)); txt(head, M, y + k(3.6), { bold: true, size: 8.5, max: W }); y += k(4.8);
+        lines.forEach(l => { txt(l, M + k(4), y + k(3.4), { size: 8, max: W - k(4) }); y += k(4.2); });
+        y += k(1.5);
+      });
+    }
     const res = tResults(t), ents = Object.entries(res).sort((a, b) => b[1].pts - a[1].pts);
     if (ents.length && tMatches(t.id).some(([, m]) => m.status === 'done')) {
       heading('Puntos del torneo (hasta ahora)');
@@ -1941,7 +1977,7 @@ function viewTorneo(t) {
   const body = noticeHtml(t) + (ch ? CHAMP_BANNER(ch) : '') + nextStageHtml(t) + addPanel(t) + agendaHtml(t) + sts.slice().reverse().map(S => stageHtml(t, S, S.idx === sts.length - 1)).join('');
   const base = t.type === 'ko' ? 'Eliminación directa' : t.type === 'grp' ? `Fase de grupos (${t.groups.length} grupos)` : 'Liguilla';
   return `
-  <div class="row between"><button class="btn" data-a="t-back">← Todos los torneos</button><span class="row"><button class="btn sm primary" data-a="t-img">Descargar imagen</button><button class="btn sm" data-a="t-pdf">Descargar PDF</button>${ui.readonly ? '' : armBtn('t-del', t.id, 'Borrar torneo', 'sm')}</span></div>
+  <div class="row between"><button class="btn" data-a="t-back">← Todos los torneos</button><span class="row"><button class="btn sm primary" data-a="t-img">Descargar imagen</button><button class="btn sm" data-a="t-pdf">Descargar PDF</button>${isTeamT(t) ? '<button class="btn sm" data-a="t-share-ties">Compartir cruces</button>' : ''}${ui.readonly ? '' : armBtn('t-del', t.id, 'Borrar torneo', 'sm')}</span></div>
   <div><h2>${esc(t.name)}</h2><div class="muted">${base}${sts.length > 1 ? ` · ${sts.length} fases` : ''} · ${partLabel(t.kind, t.players.length)} · ${isTeamT(t) ? esc(rubsText(t)) : (t.type === 'ko' ? '' : 'Fase 1: ') + esc(cfgText(t.cfg))}</div></div>
   ${isTeamT(t) ? teamsHtml(t) : ''}${body}`;
 }
@@ -2177,7 +2213,8 @@ function act(a, d) {
       const tId = d.t || ui.tId, T = data.tournaments[tId]; if (!T) break;
       const st = Number(d.st || 0), round = Number(d.r), slot = round === -1 ? d.s : Number(d.s);
       ui.tId = tId; ui.tab = 'torneos'; ui.liveId = null; ui.armed = null;
-      ui.tie = { tId, st, round, slot, err: '', xk: 's', xf: 'death10', sel: [...rubsFor(T, st), null].map(() => ({ a0: '', a1: '', b0: '', b1: '' })) };
+      const lu = lineupGet(T, st, round, slot);
+      ui.tie = { tId, st, round, slot, err: '', xk: 's', xf: 'death10', sel: [...rubsFor(T, st), null].map((_, i) => ({ a0: '', a1: '', b0: '', b1: '', ...(lu[i] || {}) })) };
       window.scrollTo(0, 0); break;
     }
     case 'tie-close': ui.tie = null; window.scrollTo(0, 0); break;
@@ -2198,6 +2235,33 @@ function act(a, d) {
       if (a === 'rub-play') { ui.liveId = newTournamentMatch(x.tId, x.st, x.round, x.slot, A.join('+'), B.join('+'), extra); ui.tab = 'partido'; window.scrollTo(0, 0); wake(); break; }
       ui.result = { tId: x.tId, st: x.st, round: x.round, slot: x.slot, a: A.join('+'), b: B.join('+'), cfg: clone(r.cfg), extra, text: '', winner: '', retired: false, err: '' };
       render(); $('#res-text')?.focus(); return;
+    }
+    case 'tie-save': {
+      if (ui.readonly) return;
+      const x = ui.tie, T = x && data.tournaments[x.tId]; if (!T) break;
+      const defs = rubsFor(T, x.st), out = {};
+      for (let i = 0; i < defs.length; i++) {
+        const n = rubSlotsG(defs[i]).length, sel = x.sel[i] || {}, o = {};
+        for (const side of ['a', 'b']) { const ids = Array.from({ length: n }, (_, k) => sel[side + k]).filter(Boolean); if (new Set(ids).size !== ids.length) { x.err = `En ${rubLabel(defs[i])} (partido ${i + 1}) elegiste dos veces al mismo jugador.`; return render(); } Array.from({ length: n }, (_, k) => { if (sel[side + k]) o[side + k] = sel[side + k]; }); }
+        if (Object.keys(o).length) out[i] = o;
+      }
+      x.err = '';
+      const n = clone(T), key = tieKey(x.st, x.round, x.slot);
+      n.lineups = { ...(n.lineups || {}) };
+      if (Object.keys(out).length) n.lineups[key] = out; else delete n.lineups[key];
+      store.put('tournaments', x.tId, n); toast('Cruces guardados.'); break;
+    }
+    case 'tie-share': {
+      const x = ui.tie, T = x && data.tournaments[x.tId]; if (!T) break;
+      const t = { ...T, id: x.tId }, sl = allSlots(t).find(y => y.st === x.st && y.round === x.round && String(y.slot) === String(x.slot)); if (!sl) break;
+      const { head, lines } = tieLines(t, sl);
+      shareText(`${T.name}\n${head}\n${lines.join('\n')}`, T.name); return;
+    }
+    case 't-share-ties': {
+      const T = data.tournaments[ui.tId]; if (!T) break;
+      const t = { ...T, id: ui.tId }, list = pendingTies(t);
+      if (!list.length) { toast('No hay enfrentamientos pendientes.'); break; }
+      shareText(`${T.name} · Cruces\n\n` + list.map(x => { const { head, lines } = tieLines(t, x); return head + '\n' + lines.join('\n'); }).join('\n\n'), T.name); return;
     }
     case 'tie-win': {
       if (ui.readonly) return;
