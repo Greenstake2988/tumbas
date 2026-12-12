@@ -1251,15 +1251,17 @@ function tieLines(t, x) {
   const lu = lineupGet(t, x.st, x.round, x.slot), rubs = rubsOf(t.id, x.st, x.round, x.slot), v = schGet(t.id, x.st, x.round, x.slot);
   const head = `${entName(x.a)} vs ${entName(x.b)}${x.label ? ' · ' + x.label : ''}${v && whenText(v) ? ' · ' + whenText(v) : ''}`;
   const names = (sel, side, n) => { const ids = Array.from({ length: n }, (_, k) => sel && sel[side + k]).filter(Boolean); return ids.length ? ids.map(id => shortOne(pname(id))).join(' / ') : 'por definir'; };
-  const lines = rubsFor(t, x.st).map((r, i) => {
-    const lbl = `${i + 1}. ${rubLabel(r)} (${rubPts(r)} pt${rubPts(r) > 1 ? 's' : ''})`, hit = rubs.find(([, m]) => m.rub === i);
-    if (hit) { const m = hit[1]; return `${lbl}: ${sideName(m.sides[0])} vs ${sideName(m.sides[1])}${m.status === 'done' ? ' · ' + scoreText(m) : ' · en juego'}`; }
+  const rows = rubsFor(t, x.st).map((r, i) => {
+    const label = `${i + 1}. ${rubLabel(r)} (${rubPts(r)} pt${rubPts(r) > 1 ? 's' : ''})`, hit = rubs.find(([, m]) => m.rub === i);
+    if (hit) { const m = hit[1]; return { label, text: `${shortIds(m.sides[0])} vs ${shortIds(m.sides[1])}${m.status === 'done' ? ' · ' + scoreText(m) : ' · en juego'}` }; }
     const n = rubSlotsG(r).length;
-    return `${lbl}: ${names(lu[i], 'a', n)} vs ${names(lu[i], 'b', n)}`;
+    return { label, text: `${names(lu[i], 'a', n)} vs ${names(lu[i], 'b', n)}` };
   });
-  return { head, lines };
+  return { head, rows, lines: rows.map(r => `${r.label}: ${r.text}`) };
 }
 // Enfrentamientos por jugar (con los dos equipos definidos) de un torneo por equipos.
+// Los que vale la pena imprimir: con cruces guardados o ya empezados.
+const tiesToPrint = t => isTeamT(t) ? pendingTies(t).filter(x => Object.keys(lineupGet(t, x.st, x.round, x.slot)).length || rubsOf(t.id, x.st, x.round, x.slot).length) : [];
 const pendingTies = t => allSlots(t).filter(x => x.a != null && x.b != null && !(tieState(t, rubsOf(t.id, x.st, x.round, x.slot), x.st).winner != null));
 async function shareText(text, title) {
   try { if (navigator.share) { await navigator.share({ title, text }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -1656,7 +1658,7 @@ async function buildTournamentPdf(t) {
         y += k(4.6);
       });
     }
-    const ties = isTeamT(t) ? pendingTies(t).filter(x => Object.keys(lineupGet(t, x.st, x.round, x.slot)).length || rubsOf(t.id, x.st, x.round, x.slot).length) : [];
+    const ties = tiesToPrint(t);
     if (ties.length) {
       heading('Cruces por jugar');
       ties.forEach(x => {
@@ -1729,6 +1731,19 @@ async function buildTournamentImage(t) {
         T(`${nm(x.a)} vs ${nm(x.b)}`, P + 34, y + 76, { size: 28, weight: 600, max: W - 330, alt: `${nmS(x.a) || nm(x.a)} vs ${nmS(x.b) || nm(x.b)}` });
         T(x.v.c || '', P + W - 24, y + 38, { size: 28, weight: 600, align: 'right', color: C.ink, max: 280 });
         T(x.label, P + W - 24, y + 76, { size: 22, align: 'right', color: C.muted, max: 280 });
+        y += h + 14;
+      });
+    }
+
+    // cruces de equipos ya definidos (quién juega cada partido)
+    const ties = tiesToPrint(t);
+    if (ties.length) {
+      section('Cruces por jugar');
+      ties.forEach(x => {
+        const { head, rows } = tieLines(t, x), h = 70 + rows.length * 44;
+        box(P, y, W, h, {}); ctx.fillStyle = C.green; path(P, y, 12, h, 6); ctx.fill();
+        T(head, P + 34, y + 46, { size: 32, weight: 700, font: HF, color: C.green, max: W - 58 });
+        rows.forEach((r, i) => { const yy = y + 92 + i * 44; T(r.label, P + 34, yy, { size: 22, color: C.muted, max: 330 }); T(r.text, P + 380, yy, { size: 26, weight: 600, max: W - 404 }); });
         y += h + 14;
       });
     }
