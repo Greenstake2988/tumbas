@@ -1066,14 +1066,15 @@ function newTournamentWizard(n, ps) {
       <button data-a="t-type" data-v="grp" aria-pressed="${n.type === 'grp'}">Fase de grupos</button></div></div>
     ${n.type === 'grp' ? `<label class="field"><span>Número de grupos</span><select id="tnew-groups" data-bind="tnew.groups" data-num>${[2, 3, 4, 5, 6, 7, 8].map(k => `<option value="${k}" ${n.groups === k ? 'selected' : ''}>${k} grupos</option>`).join('')}</select></label>` : ''}
     ${kindField('t-kind', n.kind, true)}`;
+  const seeds = n.sel.length ? `<div class="field"><span>${n.kind === 'teams' ? 'Equipos agregados' : 'Cabezas de serie'} (${n.sel.length})</span><ol class="seeds">${n.sel.map(id => `<li>${esc(entName(id))}${n.kind === 'teams' && n.teams[id] ? ` <span class="muted">(${esc(shortIds(n.teams[id].players))})</span>` : ''}${n.kind !== 'singles' ? ` <button class="btn sm danger" data-a="t-rmpair" data-id="${esc(id)}" aria-label="Quitar ${n.kind === 'teams' ? 'equipo' : 'pareja'} ${esc(entName(id))}">×</button>` : ''}</li>`).join('')}</ol>
+      <div class="row"><button class="btn sm" data-a="t-rank">Ordenar por ranking</button><button class="btn sm" data-a="t-clear">Quitar todos</button>
+      <label class="check"><input type="checkbox" id="tnew-shuffle" data-bind="tnew.shuffle" ${n.shuffle ? 'checked' : ''}> Sorteo aleatorio (sin cabezas de serie)</label></div></div>` : '';
   if (key === 'gente') body = `
     ${n.kind === 'mixed' || n.kind === 'teams' ? '' : `<div class="field"><span>Mostrar jugadores</span><div class="seg" role="group" aria-label="Filtrar por sexo">${[['', 'Todos'], ['h', 'Hombres'], ['m', 'Mujeres']].map(([v, l]) => `<button type="button" data-a="t-gf" data-v="${v}" aria-pressed="${n.gf === v}">${l}</button>`).join('')}</div></div>`}
-    ${n.kind === 'teams' ? teamBuilder(n) : n.kind !== 'singles' ? pairBuilder(n) : `<div class="field"><span>Jugadores (toca para elegir; el orden de selección es el orden de cabezas de serie)</span>
+    ${n.kind === 'teams' ? seeds + teamBuilder(n) : n.kind !== 'singles' ? pairBuilder(n) : `<div class="field"><span>Jugadores (toca para elegir; el orden de selección es el orden de cabezas de serie)</span>
       ${ps.filter(([, p]) => !n.gf || p.gender === n.gf).length ? `<div class="chiplist">${ps.filter(([, p]) => !n.gf || p.gender === n.gf).map(([id, p]) => `<button class="chip" data-a="t-toggle" data-id="${esc(id)}" aria-pressed="${n.sel.includes(id)}">${esc(p.name)}</button>`).join('')}</div>` : `<p class="muted">${ps.length ? 'No hay jugadores con ese sexo asignado. Asígnalo en la pestaña Jugadores.' : 'Primero agrega jugadores en la pestaña Jugadores.'}</p>`}
     </div>`}
-    ${n.sel.length ? `<div class="field"><span>Cabezas de serie (${n.sel.length})</span><ol class="seeds">${n.sel.map(id => `<li>${esc(entName(id))}${n.kind === 'teams' && n.teams[id] ? ` <span class="muted">(${esc(shortIds(n.teams[id].players))})</span>` : ''}${n.kind !== 'singles' ? ` <button class="btn sm danger" data-a="t-rmpair" data-id="${esc(id)}" aria-label="Quitar ${n.kind === 'teams' ? 'equipo' : 'pareja'} ${esc(entName(id))}">×</button>` : ''}</li>`).join('')}</ol>
-      <div class="row"><button class="btn sm" data-a="t-rank">Ordenar por ranking</button><button class="btn sm" data-a="t-clear">Quitar todos</button>
-      <label class="check"><input type="checkbox" id="tnew-shuffle" data-bind="tnew.shuffle" ${n.shuffle ? 'checked' : ''}> Sorteo aleatorio (sin cabezas de serie)</label></div></div>` : ''}`;
+    ${n.kind === 'teams' ? '' : seeds}`;
   if (key === 'grupos') body = `
     <p class="muted" style="margin:0;font-size:.9rem">Cada grupo es una liguilla. Se reparten en serpiente según los cabezas de serie (1º al grupo A, 2º al B… y de regreso), o los armas tú.</p>
     ${groupPicker('tnew', n, n.sel, n.groups)}
