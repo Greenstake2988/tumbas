@@ -1032,7 +1032,7 @@ function viewTorneos() {
 const who3 = n => n.kind === 'teams' ? 'equipos' : n.kind !== 'singles' ? 'parejas' : 'jugadores';
 function tnewSteps(n) {
   return [['base', 'Nombre y tipo'], ['gente', n.kind === 'teams' ? 'Equipos' : n.kind !== 'singles' ? 'Parejas' : 'Jugadores'],
-    ...(n.type === 'grp' ? [['grupos', 'Grupos']] : []), ['juego', n.kind === 'teams' ? 'Partidos y formato' : 'Formato'], ['rev', 'Revisar y crear']];
+    ...(n.type === 'grp' ? [['grupos', 'Grupos']] : []), ['juego', n.kind === 'teams' ? 'Formato y partidos' : 'Formato'], ['rev', 'Revisar y crear']];
 }
 // Revisa el paso actual; devuelve el error o ''.
 function tnewStepErr(n, key) {
@@ -1135,16 +1135,16 @@ function teamsLacking(ids, rubs) {
 }
 function rubBuilder(n, p = 'tnew') {
   const same = !n.diffFmt; // por defecto, un solo formato para todos los partidos
-  return `${p === 'tnew' ? `<h3>Partidos de cada enfrentamiento</h3>
-  <p class="muted" style="margin:0;font-size:.9rem">Cada vez que dos equipos se enfrentan se juegan estos partidos, cada uno con su valor en puntos. Gana el enfrentamiento el equipo que sume más puntos; si empatan, se juega un partido de desempate que eliges en ese momento.</p>` : ''}
+  return `<h3>Formato de juego</h3>
+  <label class="check"><input type="checkbox" id="${p}-diffFmt" data-bind="${p}.diffFmt" ${same ? '' : 'checked'}> Formato distinto para cada partido</label>
+  ${same ? `<p class="muted" style="margin:0;font-size:.9rem">Todos los partidos se juegan con este formato.</p>${cfgFields(p, n)}` : '<p class="muted" style="margin:0;font-size:.9rem">Cada partido usa el formato que elijas al agregarlo (aparece en la lista de abajo).</p>'}
+  <h3>Partidos de cada enfrentamiento</h3>
+  ${p === 'tnew' ? `<p class="muted" style="margin:0;font-size:.9rem">Cada vez que dos equipos se enfrentan se juegan estos partidos, cada uno con su valor en puntos. Gana el enfrentamiento el equipo que sume más puntos; si empatan, se juega un partido de desempate que eliges en ese momento.</p>` : ''}
   ${n.rubs.length ? `<ol class="seeds">${n.rubs.map((r, i) => `<li><b>${esc(rubLabel(r))}</b> · vale ${rubPts(r)} punto${rubPts(r) > 1 ? 's' : ''}${same ? '' : ' · ' + esc(cfgText(r.cfg))} <button class="btn sm danger" data-a="rub-rm" data-p="${p}" data-i="${i}" aria-label="Quitar ${esc(rubLabel(r))}">×</button></li>`).join('')}</ol>` : '<p class="muted" style="margin:0">Todavía no hay partidos: agrega al menos uno.</p>'}
   <div class="grid2"><label class="field"><span>Agregar un partido: tipo</span><select id="${p}-rubK" data-bind="${p}.rubK">${Object.entries(RUB_KINDS).map(([k, K]) => `<option value="${k}" ${n.rubK === k ? 'selected' : ''}>${K.label}</option>`).join('')}</select></label>
   <label class="field"><span>Vale</span><select id="${p}-rubP" data-bind="${p}.rubP" data-num>${[1, 2, 3, 4, 5].map(v => `<option value="${v}" ${Number(n.rubP) === v ? 'selected' : ''}>${v} punto${v > 1 ? 's' : ''}</option>`).join('')}</select></label></div>
   ${same ? '' : `<span class="muted" style="font-size:.9rem">Formato de este partido</span>${cfgFields(p, n)}`}
-  <div class="row"><button class="btn" data-a="rub-add" data-p="${p}">Agregar este partido</button></div>
-  <h3>Formato de juego</h3>
-  <label class="check"><input type="checkbox" id="${p}-diffFmt" data-bind="${p}.diffFmt" ${same ? '' : 'checked'}> Formato distinto para cada partido</label>
-  ${same ? `<p class="muted" style="margin:0;font-size:.9rem">Todos los partidos se juegan con este formato.</p>${cfgFields(p, n)}` : '<p class="muted" style="margin:0;font-size:.9rem">Cada partido usa el formato que elegiste al agregarlo (aparece en la lista de arriba).</p>'}`;
+  <div class="row"><button class="btn" data-a="rub-add" data-p="${p}">Agregar este partido</button></div>`;
 }
 function teamsHtml(t) {
   const ids = t.players || [];
