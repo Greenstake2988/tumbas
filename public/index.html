@@ -1095,8 +1095,8 @@ function newTournamentWizard(n, ps) {
   <section class="panel">
     <h2>Nuevo torneo</h2>${pills}
     <h3>${i + 1}. ${title}</h3>
+    ${n.err && !n.errTm ? `<div class="err">${esc(n.err)}</div>` : ''}
     ${body}
-    ${n.err ? `<div class="err">${esc(n.err)}</div>` : ''}
     <div class="row between">${i ? '<button class="btn" data-a="t-prev">← Atrás</button>' : '<span></span>'}${last ? `<button class="btn primary" data-a="t-create" ${ui.readonly ? 'disabled' : ''}>Crear torneo</button>` : '<button class="btn primary" data-a="t-next">Siguiente →</button>'}</div>
   </section>`;
 }
@@ -1113,6 +1113,7 @@ function teamBuilder(n) {
   return `<div class="team-new">
     <div class="tn-head">
     <div class="row between"><b>Nuevo equipo (será el ${k}º)</b><span class="muted" style="font-size:.85rem">${n.sel.length} agregado${n.sel.length === 1 ? '' : 's'}</span></div>
+    ${n.err && n.errTm ? `<div class="err" style="margin:0">${esc(n.err)}</div>` : ''}
     <input type="text" id="tnew-tm" data-bind="tnew.tmName" value="${esc(n.tmName)}" placeholder="Nombre, ej. Equipo ${k}" autocomplete="off">
     <div><div class="seg tn-gf" role="group" aria-label="Mostrar jugadores">${[['', 'Todos'], ['h', 'Hombres'], ['m', 'Mujeres']].map(([v, l]) => `<button type="button" data-a="t-gf" data-v="${v}" aria-pressed="${n.gf === v}">${l}</button>`).join('')}</div></div>
     <button class="btn primary" data-a="tm-add" ${ui.readonly ? 'disabled' : ''}>＋ Agregar equipo${cnt ? ` (${cnt} jugador${cnt === 1 ? '' : 'es'})` : ''}</button>
@@ -2148,7 +2149,7 @@ function act(a, d) {
     case 't-type': ui.tnew.type = d.v; break;
     case 't-new': ui.tnew.open = true; ui.tnew.err = ''; window.scrollTo(0, 0); break;
     case 't-new-cancel': ui.tnew.open = false; ui.tnew.err = ''; window.scrollTo(0, 0); break;
-    case 't-next': { const n = ui.tnew, steps = tnewSteps(n), i = Math.min(n.step || 0, steps.length - 1); n.err = tnewStepErr(n, steps[i][0]); if (!n.err) n.step = i + 1; window.scrollTo(0, 0); break; }
+    case 't-next': { const n = ui.tnew, steps = tnewSteps(n), i = Math.min(n.step || 0, steps.length - 1); n.errTm = false; n.err = tnewStepErr(n, steps[i][0]); if (!n.err) n.step = i + 1; window.scrollTo(0, 0); break; }
     case 't-prev': ui.tnew.err = ''; ui.tnew.step = Math.max(0, (ui.tnew.step || 0) - 1); window.scrollTo(0, 0); break;
     case 't-step': ui.tnew.err = ''; ui.tnew.step = Number(d.v); break;
     case 't-gf': ui.tnew.gf = d.v; break;
@@ -2162,11 +2163,12 @@ function act(a, d) {
     case 'tm-toggle': { const s = ui.tnew.tmSel, i = s.indexOf(d.id); i >= 0 ? s.splice(i, 1) : s.push(d.id); break; }
     case 'tm-add': {
       const n = ui.tnew, name = n.tmName.trim();
+      n.errTm = true;
       if (!name) { n.err = 'Ponle nombre al equipo.'; break; }
       if (n.sel.some(id => n.teams[id] && n.teams[id].name.toLowerCase() === name.toLowerCase())) { n.err = `Ya hay un equipo llamado ${name}.`; break; }
       if (!n.tmSel.length) { n.err = 'Elige a los jugadores del equipo.'; break; }
       const id = 'eq' + uid();
-      n.teams = { ...n.teams, [id]: { name, players: n.tmSel.slice() } }; n.sel.push(id); n.tmName = ''; n.tmSel = []; n.err = '';
+      n.teams = { ...n.teams, [id]: { name, players: n.tmSel.slice() } }; n.sel.push(id); n.tmName = ''; n.tmSel = []; n.err = ''; n.errTm = false;
       break;
     }
     case 'rub-add': { const o = d.p === 'po' ? ui.po : ui.tnew; o.rubs.push({ k: o.rubK, cfg: buildCfg(o, 0), pts: Math.max(1, Number(o.rubP) || 1) }); break; }
@@ -2204,6 +2206,7 @@ function act(a, d) {
     }
     case 't-addpair': {
       const n = ui.tnew;
+      n.errTm = false;
       if (!n.pm || !n.pw) { n.err = n.kind === 'mixed' ? 'Elige al hombre y a la mujer de la pareja.' : 'Elige a los dos jugadores de la pareja.'; break; }
       if (n.pm === n.pw) { n.err = 'Elige dos jugadores distintos.'; break; }
       n.err = ''; n.sel.push(n.pm + '+' + n.pw); n.pm = n.pw = '';
@@ -2218,7 +2221,7 @@ function act(a, d) {
       ui.tnew.sel.sort((x, y) => avg(y) - avg(x)); break;
     }
     case 't-create': {
-      const n = ui.tnew;
+      const n = ui.tnew; n.errTm = false; window.scrollTo(0, 0);
       if (!n.name.trim()) { n.err = 'Ponle nombre al torneo.'; break; }
       const team = n.kind === 'teams', who = team ? 'equipos' : n.kind !== 'singles' ? 'parejas' : 'jugadores';
       if (team) {
